@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+tmp/
+*.log
+.home/
+.npm-cache/
+.npmrc
+android/
+ios/
+.vscode/

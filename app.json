@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "记账",
+    "slug": "jizhang",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "jizhang",
+    "android": {
+      "package": "com.shouhua.jizhang",
+      "edgeToEdgeEnabled": true
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.shouhua.jizhang"
+    },
+    "plugins": [
+      "expo-status-bar",
+      "@react-native-community/datetimepicker"
+    ]
+  }
+}

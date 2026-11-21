@@ -1,0 +1,235 @@
+import { Account, AppData, Category, Txn } from './types';
+
+export const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+
+export function ymd(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export function monthOf(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+}
+
+export function monthLabel(key: string): string {
+  const [y, m] = key.split('-');
+  return `${y}年${Number(m)}月`;
+}
+
+export function shiftMonth(key: string, delta: number): string {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthOf(d);
+}
+
+export function monthKeyOf(iso: string): string {
+  return iso.slice(0, 7);
+}
+
+export function timeOf(iso: string): string {
+  const d = new Date(iso);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+
+export function dayLabel(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = ymd(now);
+  const yesterday = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  if (key === today) return '今天';
+  if (key === yesterday) return '昨天';
+  return `${m}月${d}日 周${WEEK[date.getDay()]}`;
+}
+
+function withComma(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** 分 → "1,234.56" */
+export function fmtCents(cents: number): string {
+  const neg = cents < 0;
+  const abs = Math.abs(Math.round(cents));
+  const yuan = Math.floor(abs / 100);
+  const fen = abs % 100;
+  return `${neg ? '-' : ''}${withComma(yuan)}.${pad2(fen)}`;
+}
+
+/** 分 → "¥1,234.56" */
+export function money(cents: number, symbol = '¥'): string {
+  return cents < 0 ? `-${symbol}${fmtCents(-cents)}` : `${symbol}${fmtCents(cents)}`;
+}
+
+export function centsToText(cents: number): string {
+  return (cents / 100).toFixed(2);
+}
+
+export function parseAmount(text: string): number {
+  const t = text.replace(/[^\d.]/g, '');
+  if (!t) return 0;
+  const value = Number.parseFloat(t);
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100);
+}
+
+export function balances(data: AppData): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const a of data.accounts) out[a.id] = a.initialBalance;
+  for (const t of data.txns) {
+    if (t.type === 'expense') out[t.accountId] = (out[t.accountId] ?? 0) - t.amount;
+    else if (t.type === 'income') out[t.accountId] = (out[t.accountId] ?? 0) + t.amount;
+    else {
+      out[t.accountId] = (out[t.accountId] ?? 0) - t.amount;
+      if (t.toAccountId) out[t.toAccountId] = (out[t.toAccountId] ?? 0) + t.amount;
+    }
+  }
+  return out;
+}
+
+export function monthTotals(data: AppData, month: string): { expense: number; income: number } {
+  let expense = 0;
+  let income = 0;
+  for (const t of data.txns) {
+    if (monthKeyOf(t.occurredAt) !== month) continue;
+    if (t.type === 'expense') expense += t.amount;
+    else if (t.type === 'income') income += t.amount;
+  }
+  return { expense, income };
+}
+
+/* ---------- 分类层级 ---------- */
+
+export function categoryById(data: AppData, id?: string): Category | undefined {
+  if (!id) return undefined;
+  return data.categories.find((c) => c.id === id);
+}
+
+export function childrenOf(data: AppData, parentId: string): Category[] {
+  return data.categories
+    .filter((c) => c.parentId === parentId && !c.archived)
+    .sort((a, b) => a.sort - b.sort);
+}
+
+export function hasChildren(data: AppData, id: string): boolean {
+  return data.categories.some((c) => c.parentId === id && !c.archived);
+}
+
+export function rootOf(data: AppData, cat: Category): Category {
+  if (!cat.parentId) return cat;
+  return categoryById(data, cat.parentId) ?? cat;
+}
+
+/** 父分类 + 其子分类的 id */
+export function subtreeIds(data: AppData, id: string): string[] {
+  return [id, ...data.categories.filter((c) => c.parentId === id).map((c) => c.id)];
+}
+
+/** "餐饮·午餐" / "交通" */
+export function categoryLabel(data: AppData, id?: string): string {
+  const cat = categoryById(data, id);
+  if (!cat) return '未分类';
+  if (!cat.parentId) return cat.name;
+  const parent = categoryById(data, cat.parentId);
+  return parent ? `${parent.name}·${cat.name}` : cat.name;
+}
+
+export type CategoryStat = {
+  category: Category;
+  total: number;
+  children: { category: Category; total: number }[];
+};
+
+/** 按父分类聚合，子分类作为明细 */
+export function categoryTotals(data: AppData, month: string, type: 'expense' | 'income'): CategoryStat[] {
+  const leaf = new Map<string, number>();
+  for (const t of data.txns) {
+    if (t.type !== type) continue;
+    if (monthKeyOf(t.occurredAt) !== month) continue;
+    if (!t.categoryId) continue;
+    leaf.set(t.categoryId, (leaf.get(t.categoryId) ?? 0) + t.amount);
+  }
+
+  const roots = new Map<string, CategoryStat>();
+  for (const [catId, total] of leaf) {
+    const cat = categoryById(data, catId);
+    if (!cat) continue;
+    const root = rootOf(data, cat);
+    let entry = roots.get(root.id);
+    if (!entry) {
+      entry = { category: root, total: 0, children: [] };
+      roots.set(root.id, entry);
+    }
+    entry.total += total;
+    if (cat.id !== root.id) entry.children.push({ category: cat, total });
+  }
+
+  const list = [...roots.values()];
+  for (const e of list) e.children.sort((a, b) => b.total - a.total);
+  return list.sort((a, b) => b.total - a.total);
+}
+
+export function lastMonths(
+  data: AppData,
+  month: string,
+  n: number,
+  type: 'expense' | 'income',
+): { month: string; label: string; total: number }[] {
+  const out: { month: string; label: string; total: number }[] = [];
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const key = shiftMonth(month, -i);
+    const totals = monthTotals(data, key);
+    out.push({
+      month: key,
+      label: `${Number(key.split('-')[1])}月`,
+      total: type === 'expense' ? totals.expense : totals.income,
+    });
+  }
+  return out;
+}
+
+export function categoryName(data: AppData, id?: string): string {
+  return categoryById(data, id)?.name ?? '未分类';
+}
+
+export function accountName(data: AppData, id?: string): string {
+  if (!id) return '';
+  return data.accounts.find((a) => a.id === id)?.name ?? '未知账户';
+}
+
+export function sortTxns(list: Txn[]): Txn[] {
+  return [...list].sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : 0));
+}
+
+export function filterByMonth(list: Txn[], month: string): Txn[] {
+  return list.filter((t) => monthKeyOf(t.occurredAt) === month);
+}
+
+function csvCell(v: string): string {
+  return `"${v.replace(/"/g, '""')}"`;
+}
+
+export function toCSV(data: AppData): string {
+  const lines = ['日期,类型,分类,账户,金额,备注'];
+  const sorted = [...data.txns].sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : 1));
+  for (const t of sorted) {
+    const d = new Date(t.occurredAt);
+    const type = t.type === 'expense' ? '支出' : t.type === 'income' ? '收入' : '转账';
+    const amount = t.type === 'expense' ? -t.amount : t.amount;
+    lines.push(
+      [
+        `${ymd(d)} ${timeOf(t.occurredAt)}`,
+        type,
+        csvCell(categoryLabel(data, t.categoryId)),
+        csvCell(accountName(data, t.accountId)),
+        (amount / 100).toFixed(2),
+        csvCell(t.note),
+      ].join(','),
+    );
+  }
+  return lines.join('\n');
+}
+
+export function accountOf(data: AppData, id: string): Account | undefined {
+  return data.accounts.find((a) => a.id === id);
+}

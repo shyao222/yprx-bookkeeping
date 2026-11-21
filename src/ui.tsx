@@ -1,0 +1,375 @@
+import { Ionicons } from '@expo/vector-icons';
+import React, { createContext, useContext } from 'react';
+import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStore } from './store';
+import { light, radius, space, Theme } from './theme';
+import { Txn } from './types';
+import { accountName, categoryLabel, money, monthLabel, shiftMonth, timeOf } from './utils';
+
+const ThemeCtx = createContext<Theme>(light);
+export const useTheme = () => useContext(ThemeCtx);
+export const ThemeProvider = ThemeCtx.Provider;
+
+export function Screen({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top }, style]}>{children}</View>
+  );
+}
+
+export function Header({
+  title,
+  left,
+  right,
+}: {
+  title: string;
+  left?: React.ReactNode;
+  right?: React.ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <View style={styles.header}>
+      <View style={styles.headerSide}>{left}</View>
+      <Text style={[styles.headerTitle, { color: t.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+      <View style={[styles.headerSide, { alignItems: 'flex-end' }]}>{right}</View>
+    </View>
+  );
+}
+
+export function IconButton({
+  name,
+  onPress,
+  color,
+  size = 22,
+}: {
+  name: keyof typeof Ionicons.glyphMap;
+  onPress?: () => void;
+  color?: string;
+  size?: number;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} hitSlop={12} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+      <Ionicons name={name} size={size} color={color ?? t.text} />
+    </Pressable>
+  );
+}
+
+export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  const t = useTheme();
+  return <View style={[styles.card, { backgroundColor: t.card }, style]}>{children}</View>;
+}
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  style?: ViewStyle;
+}) {
+  const t = useTheme();
+  return (
+    <View style={[styles.segmented, { backgroundColor: t.card2 }, style]}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            onPress={() => onChange(o.value)}
+            style={[
+              styles.segment,
+              { backgroundColor: active ? t.card : 'transparent' },
+              active && styles.segmentActive,
+            ]}
+          >
+            <Text style={{ fontSize: 14, fontWeight: active ? '600' : '400', color: active ? t.text : t.sub }}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Chip({
+  label,
+  active,
+  onPress,
+  icon,
+}: {
+  label: string;
+  active?: boolean;
+  onPress?: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: radius.pill,
+        backgroundColor: active ? t.primarySoft : t.card2,
+      }}
+    >
+      {icon ? <Ionicons name={icon} size={13} color={active ? t.primary : t.sub} /> : null}
+      <Text style={{ fontSize: 13, color: active ? t.primary : t.sub, fontWeight: active ? '600' : '400' }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function RoundIcon({
+  name,
+  color,
+  size = 40,
+  iconSize = 20,
+}: {
+  name: keyof typeof Ionicons.glyphMap;
+  color: string;
+  size?: number;
+  iconSize?: number;
+}) {
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: `${color}1F`,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Ionicons name={name} size={iconSize} color={color} />
+    </View>
+  );
+}
+
+export function MonthSwitcher({ month, onChange }: { month: string; onChange: (m: string) => void }) {
+  const t = useTheme();
+  return (
+    <View style={styles.monthRow}>
+      <Pressable onPress={() => onChange(shiftMonth(month, -1))} hitSlop={14}>
+        <Ionicons name="chevron-back" size={18} color={t.sub} />
+      </Pressable>
+      <Text style={{ fontSize: 15, fontWeight: '600', color: t.text, minWidth: 100, textAlign: 'center' }}>
+        {monthLabel(month)}
+      </Text>
+      <Pressable onPress={() => onChange(shiftMonth(month, 1))} hitSlop={14}>
+        <Ionicons name="chevron-forward" size={18} color={t.sub} />
+      </Pressable>
+    </View>
+  );
+}
+
+export function Button({
+  title,
+  onPress,
+  kind = 'primary',
+  disabled,
+  style,
+  icon,
+}: {
+  title: string;
+  onPress?: () => void;
+  kind?: 'primary' | 'ghost' | 'danger';
+  disabled?: boolean;
+  style?: ViewStyle;
+  icon?: keyof typeof Ionicons.glyphMap;
+}) {
+  const t = useTheme();
+  const bg = kind === 'primary' ? t.primary : kind === 'danger' ? `${t.danger}14` : t.card2;
+  const fg = kind === 'primary' ? t.onPrimary : kind === 'danger' ? t.danger : t.text;
+  return (
+    <Pressable
+      onPress={disabled ? undefined : onPress}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
+        style,
+      ]}
+    >
+      {icon ? <Ionicons name={icon} size={18} color={fg} /> : null}
+      <Text style={{ fontSize: 15, fontWeight: '600', color: fg }}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export function Empty({ text, icon = 'file-tray-outline' }: { text: string; icon?: keyof typeof Ionicons.glyphMap }) {
+  const t = useTheme();
+  return (
+    <View style={styles.empty}>
+      <Ionicons name={icon} size={38} color={t.line} />
+      <Text style={{ color: t.sub, fontSize: 13, marginTop: 10 }}>{text}</Text>
+    </View>
+  );
+}
+
+export function Divider() {
+  const t = useTheme();
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.line }} />;
+}
+
+export function TxnRow({
+  txn,
+  onPress,
+  showTime,
+}: {
+  txn: Txn;
+  onPress?: () => void;
+  showTime?: boolean;
+}) {
+  const t = useTheme();
+  const { data } = useStore();
+  const cat = txn.categoryId ? data.categories.find((c) => c.id === txn.categoryId) : undefined;
+  const isTransfer = txn.type === 'transfer';
+  const icon = (isTransfer ? 'swap-horizontal' : cat?.icon ?? 'ellipsis-horizontal') as keyof typeof Ionicons.glyphMap;
+  const color = isTransfer ? t.sub : cat?.color ?? t.sub;
+  const title = isTransfer ? '转账' : categoryLabel(data, txn.categoryId);
+  const sub = isTransfer
+    ? `${accountName(data, txn.accountId)} → ${accountName(data, txn.toAccountId)}`
+    : [accountName(data, txn.accountId), txn.note].filter(Boolean).join(' · ');
+  const sign = txn.type === 'expense' ? '-' : txn.type === 'income' ? '+' : '';
+  const amountColor = txn.type === 'expense' ? t.text : txn.type === 'income' ? t.income : t.sub;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.txnRow, pressed && { opacity: 0.55 }]}
+    >
+      <RoundIcon name={icon} color={color} />
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <Text style={{ fontSize: 15, color: t.text, fontWeight: '500' }} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={{ fontSize: 12, color: t.sub, marginTop: 2 }} numberOfLines={1}>
+          {sub}
+        </Text>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: amountColor }}>
+          {sign}
+          {money(txn.amount)}
+        </Text>
+        {showTime ? (
+          <Text style={{ fontSize: 11, color: t.sub, marginTop: 2 }}>{timeOf(txn.occurredAt)}</Text>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+export function RowItem({
+  title,
+  value,
+  icon,
+  onPress,
+  danger,
+}: {
+  title: string;
+  value?: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  onPress?: () => void;
+  danger?: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.rowItem, pressed && { opacity: 0.55 }]}
+    >
+      {icon ? (
+        <View style={{ width: 28, alignItems: 'flex-start' }}>
+          <Ionicons name={icon} size={19} color={danger ? t.danger : t.sub} />
+        </View>
+      ) : null}
+      <Text style={{ flex: 1, fontSize: 15, color: danger ? t.danger : t.text }}>{title}</Text>
+      {value ? <Text style={{ fontSize: 14, color: t.sub, marginRight: 6 }}>{value}</Text> : null}
+      {onPress ? <Ionicons name="chevron-forward" size={16} color={t.line} /> : null}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.lg,
+  },
+  headerSide: { width: 70 },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600' },
+  card: {
+    borderRadius: radius.lg,
+    padding: space.lg,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 1,
+  },
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: radius.md,
+    padding: 3,
+  },
+  segment: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: radius.md - 3,
+    alignItems: 'center',
+  },
+  segmentActive: {
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  monthRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  button: {
+    height: 48,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: space.lg,
+  },
+  empty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+  },
+  txnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.lg,
+    paddingVertical: 10,
+  },
+  rowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.lg,
+    minHeight: 50,
+  },
+});

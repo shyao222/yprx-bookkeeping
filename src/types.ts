@@ -1,0 +1,50 @@
+export type TxnType = 'expense' | 'income' | 'transfer';
+export type AccountType = 'cash' | 'debit' | 'credit' | 'alipay' | 'wechat' | 'other';
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  initialBalance: number; // 单位：分
+  hidden: boolean;
+  sort: number;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  type: 'expense' | 'income';
+  icon: string; // Ionicons 名称
+  color: string;
+  sort: number;
+  parentId?: string;
+  archived?: boolean;
+}
+
+export interface Txn {
+  id: string;
+  type: TxnType;
+  amount: number; // 单位：分，正数
+  categoryId?: string;
+  accountId: string;
+  toAccountId?: string;
+  note: string;
+  occurredAt: string; // ISO
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark';
+  currency: string;
+  lastCategoryId?: string;
+  lastAccountId?: string;
+}
+
+export interface AppData {
+  version: 3;
+  settings: Settings;
+  categories: Category[];
+  accounts: Account[];
+  txns: Txn[];
+}
