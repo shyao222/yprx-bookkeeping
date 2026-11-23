@@ -15,7 +15,13 @@ import { Button, Card, Divider, RowItem, Screen, Segmented, useTheme } from '../
 import { useStore } from '../store';
 import { toCSV } from '../utils';
 
-export function MeScreen({ onOpenCategories }: { onOpenCategories: () => void }) {
+export function MeScreen({
+  onOpenCategories,
+  onOpenImport,
+}: {
+  onOpenCategories: () => void;
+  onOpenImport: () => void;
+}) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { data, setSettings, replaceData, listSnapshots, restoreSnapshot, backupNow } = useStore();
@@ -76,6 +82,13 @@ export function MeScreen({ onOpenCategories }: { onOpenCategories: () => void })
               icon="code-download-outline"
               title="导出 JSON"
               onPress={() => share(JSON.stringify(data, null, 2), '记账 JSON')}
+            />
+            <Divider />
+            <RowItem
+              icon="document-attach-outline"
+              title="导入账单（CSV）"
+              value={data.imports.length ? `${data.imports.length} 次` : undefined}
+              onPress={onOpenImport}
             />
             <Divider />
             <RowItem icon="cloud-upload-outline" title="导入 JSON" onPress={() => setImportOpen(true)} />

@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Account, AppData, Category, Settings, Txn } from './types';
+import { Account, AppData, Category, ImportBatch, Settings, Txn } from './types';
 import { newId, childIcon, seedChildrenFor, seedData } from './seed';
 import { ymd } from './utils';
 
@@ -51,12 +51,15 @@ function migrate(raw: any): AppData {
   const base = seedData();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.txns)) return base;
   const data: AppData = {
-    version: 3,
+    version: 4,
     settings: { ...base.settings, ...(raw.settings ?? {}) },
     categories:
       Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
     accounts: Array.isArray(raw.accounts) && raw.accounts.length ? raw.accounts : base.accounts,
     txns: raw.txns.filter((t: any) => t && typeof t.amount === 'number'),
+    imports: Array.isArray(raw.imports)
+      ? raw.imports.filter((b: any) => b && typeof b.id === 'string' && Array.isArray(b.txnIds))
+      : [],
   };
   const from = raw.version ?? 1;
   if (from < 2) upgradeCategories(data);
@@ -80,6 +83,13 @@ type StoreValue = {
   removeAccount: (id: string) => 'deleted' | 'hidden';
   setSettings: (patch: Partial<Settings>) => void;
   replaceData: (d: AppData) => void;
+  importTxns: (input: {
+    txns: Omit<Txn, 'id' | 'createdAt' | 'updatedAt' | 'importId'>[];
+    source: string;
+    fileName?: string;
+    skipped: number;
+  }) => { id: string; count: number };
+  undoImport: (id: string) => number;
   listSnapshots: () => Promise<{ key: string; day: string }[]>;
   restoreSnapshot: (key: string) => Promise<void>;
   backupNow: () => Promise<void>;
@@ -255,6 +265,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const replaceData = useCallback((d: AppData) => setData(migrate(d)), []);
 
+  /** 批量写入导入的账单，并记一条可撤销的导入批次 */
+  const importTxns = useCallback(
+    (input: {
+      txns: Omit<Txn, 'id' | 'createdAt' | 'updatedAt' | 'importId'>[];
+      source: string;
+      fileName?: string;
+      skipped: number;
+    }) => {
+      const now = new Date().toISOString();
+      const importId = newId('imp');
+      const created: Txn[] = input.txns.map((t) => ({
+        ...t,
+        id: newId('txn'),
+        createdAt: now,
+        updatedAt: now,
+        importId,
+      }));
+      const batch: ImportBatch = {
+        id: importId,
+        at: now,
+        source: input.source,
+        fileName: input.fileName,
+        count: created.length,
+        skipped: input.skipped,
+        txnIds: created.map((t) => t.id),
+      };
+      setData((d) => ({
+        ...d,
+        txns: [...created, ...d.txns],
+        imports: [batch, ...d.imports].slice(0, 50),
+      }));
+      return { id: importId, count: created.length };
+    },
+    [],
+  );
+
+  /** 撤销一次导入，整批删除对应的账单 */
+  const undoImport = useCallback((id: string) => {
+    const removed = ref.current.txns.filter((t) => t.importId === id).length;
+    setData((d) => ({
+      ...d,
+      txns: d.txns.filter((t) => t.importId !== id),
+      imports: d.imports.filter((b) => b.id !== id),
+    }));
+    return removed;
+  }, []);
+
   const listSnapshots = useCallback(async () => {
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(SNAP));
     return keys.map((k) => ({ key: k, day: k.slice(SNAP.length) })).sort((a, b) => (a.day < b.day ? 1 : -1));
@@ -288,6 +345,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       removeAccount,
       setSettings,
       replaceData,
+      importTxns,
+      undoImport,
       listSnapshots,
       restoreSnapshot,
       backupNow,
@@ -308,6 +367,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       removeAccount,
       setSettings,
       replaceData,
+      importTxns,
+      undoImport,
       listSnapshots,
       restoreSnapshot,
       backupNow,

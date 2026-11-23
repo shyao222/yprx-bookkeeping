@@ -10,7 +10,7 @@
 - **统计**：分类环形图、近 6 个月趋势
 - **资产**：净资产、账户余额、隐藏账户
 - **分类管理**：图标（40+）、颜色、排序、子分类增删
-- **数据**：导出 CSV / JSON、导入 JSON、每日自动快照保留 7 天
+- **数据**：导出 CSV / JSON、导入 JSON、导入 CSV 账单（表头自动识别、列映射、去重、按批次撤销）、每日自动快照保留 7 天
 - **外观**：浅色 / 深色 / 跟随系统
 - **离线可用**，无需注册
 
@@ -52,6 +52,7 @@ cd android
 ## 数据
 
 - 存在手机本地（AsyncStorage），不经过任何服务器
+- 「我的 → 导入账单（CSV）」可以从其他记账 App 迁移：选文件或粘贴文本，自动识别表头、手动改列、按单号/内容去重，导入后可按批次撤销
 - 「我的 → 导出 JSON」把全部数据发到微信/文件，换机时「导入 JSON」恢复
 - 「备份与恢复」每天自动留一份快照，最多 7 份
 
@@ -63,14 +64,16 @@ src/
   types.ts           数据模型
   seed.ts            默认分类与图标
   utils.ts           金额、日期、统计、CSV
-  store.tsx          状态、持久化、迁移、快照
+  store.tsx          状态、持久化、迁移、快照、导入批次
   ui.tsx             主题与基础组件
+  import/csv.ts      CSV 解析、表头识别、字段映射、去重
   EntrySheet.tsx     记一笔 / 编辑
   screens/
     Ledger.tsx       记账（概览 + 账单流）
     Stats.tsx        统计
     Assets.tsx       资产
     Manage.tsx       分类管理
+    Import.tsx       导入账单（CSV）
     Me.tsx           我的
 scripts/             adb 调试脚本
 .github/workflows/   APK 自动构建

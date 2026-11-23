@@ -32,6 +32,21 @@ export interface Txn {
   occurredAt: string; // ISO
   createdAt: string;
   updatedAt: string;
+  /** 来源单据号（微信交易单号、支付宝订单号等），用于导入去重 */
+  sourceId?: string;
+  /** 导入批次 id，用于整批撤销 */
+  importId?: string;
+}
+
+/** 一次账单文件导入的记录，可按批次撤销 */
+export interface ImportBatch {
+  id: string;
+  at: string; // ISO
+  source: string;
+  fileName?: string;
+  count: number;
+  skipped: number;
+  txnIds: string[];
 }
 
 export interface Settings {
@@ -42,9 +57,10 @@ export interface Settings {
 }
 
 export interface AppData {
-  version: 3;
+  version: 4;
   settings: Settings;
   categories: Category[];
   accounts: Account[];
   txns: Txn[];
+  imports: ImportBatch[];
 }

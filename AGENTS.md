@@ -17,11 +17,13 @@ src/types.ts         数据模型（Account / Category / Txn / Settings）
 src/seed.ts          默认分类、账户、子分类图标、配色
 src/utils.ts         金额（分）、日期、分类层级、统计、CSV
 src/store.tsx        全局状态、持久化、迁移、每日快照
+src/import/csv.ts    CSV 解析、表头识别、字段映射、去重（纯函数，可单测）
 src/ui.tsx           主题 Context + Card/Segmented/TxnRow 等
 src/EntrySheet.tsx   记一笔 / 编辑 / 转账
-src/screens/         Ledger / Stats / Assets / Manage / Me
+src/screens/         Ledger / Stats / Assets / Manage / Me / Import
 scripts/shot.ps1     重启 App + 截图
 scripts/logs.ps1     崩溃与 JS 错误
+scripts/test-import.ts  CSV 导入解析与去重测试
 .github/workflows/   推送自动构建 APK
 ```
 
@@ -31,6 +33,7 @@ scripts/logs.ps1     崩溃与 JS 错误
 cd D:\shouhua\jizhang\jizhang-app
 npx expo start                 # 启动 Metro（改代码热更新）
 npx tsc --noEmit               # 类型检查
+node scripts/test-import.ts      # CSV 导入解析/去重测试（用 node 直接跑 TS）
 powershell -ExecutionPolicy Bypass -File scripts/shot.ps1 -Launch
 powershell -ExecutionPolicy Bypass -File scripts/logs.ps1
 ```
@@ -79,3 +82,5 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 导出走系统分享面板（文本），不是文件。
 - 只支持 CNY 显示，多币种是 P1。
 - 未接后端，换机靠导出/导入 JSON。
+- 账单导入只支持 UTF-8 的 CSV：微信导出的 xlsx、支付宝 GBK 编码的 CSV 需要先转成 UTF-8 CSV。
+- CSV 里的转账行会被跳过（格式里只有一个账户列），需要手动补记。

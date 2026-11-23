@@ -12,6 +12,7 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EntrySheet } from './src/EntrySheet';
 import { AssetsScreen } from './src/screens/Assets';
+import { ImportScreen } from './src/screens/Import';
 import { LedgerScreen } from './src/screens/Ledger';
 import { CategoriesScreen } from './src/screens/Manage';
 import { MeScreen } from './src/screens/Me';
@@ -69,7 +70,7 @@ function Root() {
   const insets = useSafeAreaInsets();
   const { restoreTxn } = useStore();
   const [tab, setTab] = useState<TabKey>('ledger');
-  const [sub, setSub] = useState<null | 'categories'>(null);
+  const [sub, setSub] = useState<null | 'categories' | 'import'>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryTxn, setEntryTxn] = useState<Txn | null>(null);
   const [deleted, setDeleted] = useState<Txn | null>(null);
@@ -94,6 +95,7 @@ function Root() {
   };
 
   if (sub === 'categories') return <CategoriesScreen onBack={() => setSub(null)} />;
+  if (sub === 'import') return <ImportScreen onBack={() => setSub(null)} />;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -104,7 +106,10 @@ function Root() {
       ) : tab === 'assets' ? (
         <AssetsScreen />
       ) : (
-        <MeScreen onOpenCategories={() => setSub('categories')} />
+        <MeScreen
+          onOpenCategories={() => setSub('categories')}
+          onOpenImport={() => setSub('import')}
+        />
       )}
 
       {tab === 'ledger' && (

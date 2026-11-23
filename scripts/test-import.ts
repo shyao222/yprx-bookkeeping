@@ -1,0 +1,156 @@
+import { buildDrafts, detectMapping, detectSource, findHeader, headerLabels, parseCSV } from '../src/import/csv.ts';
+import type { AppData } from '../src/types.ts';
+
+function dataWith(txns: AppData['txns'] = []): AppData {
+  const cats = [
+    { id: 'c1', name: '餐饮', type: 'expense' as const, icon: 'x', color: '#f00', sort: 0 },
+    { id: 'c1a', name: '午餐', type: 'expense' as const, icon: 'x', color: '#f00', sort: 0, parentId: 'c1' },
+    { id: 'c1b', name: '外卖', type: 'expense' as const, icon: 'x', color: '#f00', sort: 1, parentId: 'c1' },
+    { id: 'c2', name: '工资', type: 'income' as const, icon: 'x', color: '#0f0', sort: 0 },
+  ];
+  const accounts = [
+    { id: 'a_wechat', name: '微信', type: 'wechat' as const, initialBalance: 0, hidden: false, sort: 0 },
+    { id: 'a_alipay', name: '支付宝', type: 'alipay' as const, initialBalance: 0, hidden: false, sort: 1 },
+    { id: 'a_cash', name: '现金', type: 'cash' as const, initialBalance: 0, hidden: false, sort: 2 },
+  ];
+  return { version: 4, settings: { theme: 'system', currency: 'CNY' }, categories: cats, accounts, txns, imports: [] };
+}
+
+let failed = 0;
+function check(name: string, ok: boolean, extra?: unknown) {
+  if (!ok) {
+    failed += 1;
+    console.log(`FAIL ${name}`, extra ?? '');
+  } else {
+    console.log(`ok   ${name}`);
+  }
+}
+
+/* 1. 本 App 导出 CSV */
+{
+  const text = [
+    '日期,类型,分类,账户,金额,备注',
+    '2026-01-02 12:30,支出,餐饮·午餐,微信,-25.50,公司楼下',
+    '2026-01-03 09:00,收入,工资,银行卡,10000.00,1月工资',
+    '2026-01-04 10:00,转账,转账,微信,100.00,转出',
+    '"2026-01-05 08:15",支出,餐饮·外卖,现金,"-12.00","带,逗号的备注"',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const headers = headerLabels(rows, hi);
+  const map = detectMapping(headers);
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_cash' });
+  check('own/header', hi === 0, hi);
+  check('own/source', detectSource(headers) === '本 App 导出', detectSource(headers));
+  check('own/drafts', res.drafts.length === 3, res.drafts.length);
+  check('own/transfer-skipped', res.issues.some((i) => i.reason.includes('转账')), res.issues);
+  check('own/note-comma', res.drafts.some((d) => d.note === '带,逗号的备注'), res.drafts);
+  check('own/expense-account', res.drafts[0]?.accountId === 'a_wechat', res.drafts[0]);
+  check('own/cat-label', res.drafts[0]?.categoryId === 'c1a', res.drafts[0]);
+  check('own/amount', res.drafts[0]?.amount === 2550, res.drafts[0]);
+  check('own/income-account-fallback', res.drafts[1]?.accountId === 'a_cash', res.drafts[1]);
+}
+
+/* 2. 微信账单 CSV（带前置说明行） */
+{
+  const text = [
+    '微信支付账单明细,,,,,,,,,,',
+    '微信昵称：[张三],,,,,,,,,,',
+    '起始时间：[2026-01-01 00:00:00] 终止时间：[2026-01-31 23:59:59],,,,,,,,,,',
+    '导出类型：[全部],,,,,,,,,,',
+    ',,,,,,,,,,',
+    '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注',
+    '2026-01-02 12:30:00,商户消费,美团,外卖,支出,¥25.50,零钱,支付成功,4200001,123456,午饭',
+    '2026-01-03 08:00:00,转账,张三,转账,不计收支,¥100.00,零钱,已转账,4200002,,',
+    '2026-01-04 09:00:00,退款,美团,退款,收入,¥25.50,零钱,已到账,4200003,,',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const headers = headerLabels(rows, hi);
+  const map = detectMapping(headers);
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_wechat' });
+  check('wx/header', hi === 4, hi);
+  check('wx/source', detectSource(headers) === '微信账单', detectSource(headers));
+  check('wx/drafts', res.drafts.length === 2, res.drafts.length);
+  check('wx/neutral-skip', res.issues.some((i) => i.reason === '不计收支'), res.issues);
+  check('wx/note', res.drafts[0]?.note === '午饭', res.drafts[0]);
+  check('wx/sourceId', res.drafts[0]?.sourceId === '4200001', res.drafts[0]);
+  check('wx/income', res.drafts[1]?.type === 'income', res.drafts[1]);
+}
+
+/* 3. iCost 模板 */
+{
+  const text = [
+    '日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,货币,标签',
+    '2026/1/2 12:30,支出,40,餐饮,午餐,支付宝,,米饭,CNY,',
+    '2026年1月3日 09:00,收入,1000,工资,,银行卡,,工资,CNY,',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const headers = headerLabels(rows, hi);
+  const map = detectMapping(headers);
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_cash' });
+  check('icost/source', detectSource(headers) === 'iCost 模板', detectSource(headers));
+  check('icost/drafts', res.drafts.length === 2, res.drafts.length);
+  check('icost/cat', res.drafts[0]?.categoryId === 'c1a', res.drafts[0]);
+  check('icost/account', res.drafts[0]?.accountId === 'a_alipay', res.drafts[0]);
+  check('icost/cn-date', res.drafts[1]?.occurredAt.startsWith('2026-01-03'), res.drafts[1]);
+}
+
+/* 4. 去重：同一文件导两次 / 与已有账单重复 */
+{
+  const text = [
+    '交易时间,收/支,金额,备注',
+    '2026-02-01 10:00:00,支出,18.00,咖啡',
+    '2026-02-01 10:00:00,支出,18.00,咖啡',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const map = detectMapping(headerLabels(rows, hi));
+  const base = dataWith();
+  const first = buildDrafts(rows, hi, map, { data: base, defaultAccountId: 'a_cash' });
+  check('dedupe/in-file', first.drafts.length === 1 && first.duplicates === 1, first);
+
+  const txn = {
+    id: 't1',
+    type: 'expense' as const,
+    amount: 1800,
+    accountId: 'a_cash',
+    note: '咖啡',
+    occurredAt: first.drafts[0].occurredAt,
+    createdAt: '',
+    updatedAt: '',
+  };
+  const second = buildDrafts(rows, hi, map, {
+    data: { ...base, txns: [txn] },
+    defaultAccountId: 'a_cash',
+  });
+  check('dedupe/existing', second.drafts.length === 0 && second.duplicates === 2, second);
+}
+
+/* 5. 无表头 / 缺列 */
+{
+  const rows = parseCSV('2026-03-01 08:00,支出,10\n2026-03-02 08:00,支出,20');
+  const hi = findHeader(rows);
+  check('noheader/idx', hi === -1, hi);
+  const map = detectMapping(headerLabels(rows, hi));
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_cash' });
+  check('noheader/issue', res.drafts.length === 0 && res.issues.length > 0, res);
+}
+
+/* 6. 金额与日期边界 */
+{
+  check('amount/negative', JSON.stringify(parseCSV('a,b\n"1,234.50",-¥3.20')[1]) === '["1,234.50","-¥3.20"]');
+  const rows = parseCSV('日期,金额\n2026-04-01,¥0.10');
+  const res = buildDrafts(rows, 0, detectMapping(headerLabels(rows, 0)), {
+    data: dataWith(),
+    defaultAccountId: 'a_cash',
+  });
+  check('amount/fen', res.drafts[0]?.amount === 10, res.drafts[0]);
+}
+
+if (failed) {
+  console.log(`\n${failed} failed`);
+  process.exit(1);
+}
+console.log('\nall passed');
