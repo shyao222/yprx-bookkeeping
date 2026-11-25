@@ -1,9 +1,10 @@
-# 记账 App — 开发说明（给 AI / 自己看）
+# yprx App — 开发说明（给 AI / 自己看）
 
 ## 技术栈
 
 - Expo SDK 58 / React Native 0.88 / TypeScript（strict）
 - 单机存储：AsyncStorage（`jz:data:v1`），无后端
+- 应用标识：名称 `yprx`、包名 `com.shouhua.yprx`、scheme `yprx`；本地存储键沿用 `jz:*` 以免丢数据
 - 图表：`react-native-svg` 手写环形图 + View 柱状图
 - 图标：`@expo/vector-icons`（Ionicons）
 - 导航：不用路由库，`App.tsx` 里用 state 切 Tab / 子页面
@@ -30,7 +31,7 @@ scripts/test-import.ts  CSV 导入解析与去重测试
 ## 命令
 
 ```powershell
-cd D:\shouhua\jizhang\jizhang-app
+cd D:\shouhua\jizhang\yprx-app
 npx expo start                 # 启动 Metro（改代码热更新）
 npx tsc --noEmit               # 类型检查
 node scripts/test-import.ts      # CSV 导入解析/去重测试（用 node 直接跑 TS）

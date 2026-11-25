@@ -1,6 +1,6 @@
-# 记账
+# yprx
 
-一个只给自己用的记账 App。iOS / Android 都能跑，数据只存本机，不联网、无广告。
+yprx 是一个只给自己用的记账 App。iOS / Android 都能跑，数据只存本机，不联网、无广告。
 
 ## 功能
 
@@ -19,10 +19,12 @@
 每次推送到 `main` 或打 `v*` tag，GitHub Actions 会自动构建 APK：
 
 1. 打开仓库的 **Actions** 页 → 最新一次 `Build Android APK`
-2. 页面底部 **Artifacts** → 下载 `jizhang-apk`
+2. 页面底部 **Artifacts** → 下载 `yprx-apk`
 3. 解压得到 `app-release.apk`，传到手机安装（需允许「安装未知来源应用」）
 
 打 tag 的话 APK 还会自动附到 **Releases** 页面，适合发给别人。
+
+> 包名已从 `com.shouhua.jizhang` 改为 `com.shouhua.yprx`，新版会作为独立 App 安装。旧版数据请先在旧版「我的 → 导出 JSON」，装好新版后再用「导入 JSON」恢复。
 
 > APK 使用 debug 签名，仅供自己安装使用，不能上架应用商店。
 

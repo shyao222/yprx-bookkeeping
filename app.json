@@ -1,18 +1,18 @@
 {
   "expo": {
-    "name": "记账",
-    "slug": "jizhang",
+    "name": "yprx",
+    "slug": "yprx",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "scheme": "jizhang",
+    "scheme": "yprx",
     "android": {
-      "package": "com.shouhua.jizhang",
+      "package": "com.shouhua.yprx",
       "edgeToEdgeEnabled": true
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.shouhua.jizhang"
+      "bundleIdentifier": "com.shouhua.yprx"
     },
     "plugins": [
       "expo-status-bar",

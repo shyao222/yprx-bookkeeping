@@ -76,12 +76,12 @@ export function MeScreen({
 
         <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
           <Card style={{ padding: 0, overflow: 'hidden' }}>
-            <RowItem icon="document-text-outline" title="导出 CSV" onPress={() => share(toCSV(data), '记账 CSV')} />
+            <RowItem icon="document-text-outline" title="导出 CSV" onPress={() => share(toCSV(data), 'yprx CSV')} />
             <Divider />
             <RowItem
               icon="code-download-outline"
               title="导出 JSON"
-              onPress={() => share(JSON.stringify(data, null, 2), '记账 JSON')}
+              onPress={() => share(JSON.stringify(data, null, 2), 'yprx JSON')}
             />
             <Divider />
             <RowItem
@@ -113,7 +113,7 @@ export function MeScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          记账 1.0.0
+          yprx 1.0.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机
