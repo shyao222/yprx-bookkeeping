@@ -1,28 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useColorScheme,
-} from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EntrySheet } from './src/EntrySheet';
 import { AssetsScreen } from './src/screens/Assets';
 import { ImportScreen } from './src/screens/Import';
 import { LedgerScreen } from './src/screens/Ledger';
 import { CategoriesScreen } from './src/screens/Manage';
-import { MeScreen } from './src/screens/Me';
+import { SettingsScreen } from './src/screens/Settings';
 import { StatsScreen } from './src/screens/Stats';
 import { StoreProvider, useStore } from './src/store';
 import { dark, light } from './src/theme';
 import { Txn } from './src/types';
 import { ThemeProvider, useTheme } from './src/ui';
 
-type TabKey = 'ledger' | 'stats' | 'assets' | 'me';
+type TabKey = 'ledger' | 'assets' | 'stats';
 
 const TABS: {
   key: TabKey;
@@ -30,10 +23,9 @@ const TABS: {
   icon: keyof typeof Ionicons.glyphMap;
   active: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { key: 'ledger', label: '记账', icon: 'book-outline', active: 'book' },
-  { key: 'stats', label: '统计', icon: 'pie-chart-outline', active: 'pie-chart' },
-  { key: 'assets', label: '资产', icon: 'wallet-outline', active: 'wallet' },
-  { key: 'me', label: '我的', icon: 'person-outline', active: 'person' },
+  { key: 'ledger', label: '账本', icon: 'book-outline', active: 'book' },
+  { key: 'assets', label: '资产', icon: 'layers-outline', active: 'layers' },
+  { key: 'stats', label: '统计', icon: 'bar-chart-outline', active: 'bar-chart' },
 ];
 
 export default function App() {
@@ -70,7 +62,7 @@ function Root() {
   const insets = useSafeAreaInsets();
   const { restoreTxn } = useStore();
   const [tab, setTab] = useState<TabKey>('ledger');
-  const [sub, setSub] = useState<null | 'categories' | 'import'>(null);
+  const [sub, setSub] = useState<null | 'categories' | 'import' | 'settings'>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryTxn, setEntryTxn] = useState<Txn | null>(null);
   const [deleted, setDeleted] = useState<Txn | null>(null);
@@ -96,48 +88,27 @@ function Root() {
 
   if (sub === 'categories') return <CategoriesScreen onBack={() => setSub(null)} />;
   if (sub === 'import') return <ImportScreen onBack={() => setSub(null)} />;
+  if (sub === 'settings') {
+    return (
+      <SettingsScreen
+        onBack={() => setSub(null)}
+        onOpenCategories={() => setSub('categories')}
+        onOpenImport={() => setSub('import')}
+      />
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       {tab === 'ledger' ? (
-        <LedgerScreen onOpenEntry={openEntry} />
-      ) : tab === 'stats' ? (
-        <StatsScreen />
+        <LedgerScreen onOpenEntry={openEntry} onOpenSettings={() => setSub('settings')} />
       ) : tab === 'assets' ? (
-        <AssetsScreen />
+        <AssetsScreen onOpenSettings={() => setSub('settings')} />
       ) : (
-        <MeScreen
-          onOpenCategories={() => setSub('categories')}
-          onOpenImport={() => setSub('import')}
-        />
+        <StatsScreen onOpenSettings={() => setSub('settings')} />
       )}
 
-      {tab === 'ledger' && (
-        <Pressable
-          onPress={() => openEntry()}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 20,
-            bottom: insets.bottom + 72,
-            width: 56,
-            height: 56,
-            borderRadius: 28,
-            backgroundColor: t.primary,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: pressed ? 0.85 : 1,
-            shadowColor: t.primary,
-            shadowOpacity: 0.35,
-            shadowRadius: 12,
-            shadowOffset: { width: 0, height: 6 },
-            elevation: 6,
-          })}
-        >
-          <Ionicons name="add" size={30} color={t.onPrimary} />
-        </Pressable>
-      )}
-
-      <TabBar tab={tab} onChange={setTab} />
+      <TabBar tab={tab} onChange={setTab} onAdd={() => openEntry()} />
 
       {deleted ? (
         <View
@@ -145,7 +116,7 @@ function Root() {
             position: 'absolute',
             left: 20,
             right: 20,
-            bottom: insets.bottom + 142,
+            bottom: insets.bottom + 104,
             backgroundColor: t.text,
             borderRadius: 12,
             paddingVertical: 12,
@@ -177,35 +148,105 @@ function Root() {
   );
 }
 
-function TabBar({ tab, onChange }: { tab: TabKey; onChange: (t: TabKey) => void }) {
+/**
+ * 底部导航：左侧圆角长条里放三个 Tab，右侧一个圆形「新增记账」按钮。
+ * 参考 iCost：选中项是条内的浅色胶囊 + 主色图标/文字。
+ */
+function TabBar({
+  tab,
+  onChange,
+  onAdd,
+}: {
+  tab: TabKey;
+  onChange: (t: TabKey) => void;
+  onAdd: () => void;
+}) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <View
       style={{
+        position: 'absolute',
+        left: 12,
+        right: 12,
+        bottom: Math.max(insets.bottom, 10),
         flexDirection: 'row',
-        paddingTop: 8,
-        paddingBottom: Math.max(insets.bottom, 8),
-        backgroundColor: t.card,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: t.line,
+        alignItems: 'center',
+        gap: 10,
       }}
     >
-      {TABS.map((item) => {
-        const active = item.key === tab;
-        return (
-          <Pressable
-            key={item.key}
-            onPress={() => onChange(item.key)}
-            style={{ flex: 1, alignItems: 'center', gap: 3 }}
-          >
-            <Ionicons name={active ? item.active : item.icon} size={22} color={active ? t.primary : t.sub} />
-            <Text style={{ fontSize: 10, color: active ? t.primary : t.sub, fontWeight: active ? '600' : '400' }}>
-              {item.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+      <View
+        style={{
+          flex: 1,
+          height: 62,
+          flexDirection: 'row',
+          alignItems: 'center',
+          padding: 6,
+          borderRadius: 31,
+          backgroundColor: t.card,
+          shadowColor: '#000',
+          shadowOpacity: 0.08,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 8,
+        }}
+      >
+        {TABS.map((item) => {
+          const active = item.key === tab;
+          return (
+            <Pressable
+              key={item.key}
+              onPress={() => onChange(item.key)}
+              style={{
+                flex: 1,
+                height: '100%',
+                borderRadius: 25,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+                backgroundColor: active ? t.card2 : 'transparent',
+              }}
+            >
+              <Ionicons
+                name={active ? item.active : item.icon}
+                size={21}
+                color={active ? t.primary : t.text}
+              />
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: active ? '600' : '400',
+                  color: active ? t.primary : t.text,
+                }}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Pressable
+        onPress={onAdd}
+        accessibilityRole="button"
+        accessibilityLabel="记一笔"
+        style={({ pressed }) => ({
+          width: 62,
+          height: 62,
+          borderRadius: 31,
+          backgroundColor: t.card,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: pressed ? 0.75 : 1,
+          shadowColor: '#000',
+          shadowOpacity: 0.08,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 8,
+        })}
+      >
+        <Ionicons name="add" size={30} color={t.text} />
+      </Pressable>
     </View>
   );
 }

@@ -1,14 +1,18 @@
 {
   "expo": {
-    "name": "yprx",
+    "name": "一贫如洗",
     "slug": "yprx",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "scheme": "yprx",
+    "icon": "./assets/icon.png",
     "android": {
       "package": "com.shouhua.yprx",
-      "edgeToEdgeEnabled": true
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1C1E24"
+      }
     },
     "ios": {
       "supportsTablet": false,

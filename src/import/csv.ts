@@ -232,8 +232,14 @@ export type DraftTxn = {
   type: 'expense' | 'income';
   amount: number;
   occurredAt: string;
+  /** 已匹配到的分类 id；需要新建时留空 */
   categoryId?: string;
+  /** 账单里的分类名（"父·子" 或 "分类"），导入时按需自动创建 */
+  categoryName?: string;
+  /** 已匹配到的账户 id；需要新建时为空串 */
   accountId: string;
+  /** 账单里的账户名，导入时按需自动创建 */
+  accountName?: string;
   note: string;
   sourceId?: string;
 };
@@ -245,8 +251,10 @@ export type BuildResult = {
   drafts: DraftTxn[];
   duplicates: number;
   issues: ImportIssue[];
-  missingCategories: string[];
-  missingAccounts: string[];
+  /** 账单里出现、本地没有，导入时会自动创建的分类名 */
+  newCategories: string[];
+  /** 账单里出现、本地没有，导入时会自动创建的账户名 */
+  newAccounts: string[];
 };
 
 export type BuildOptions = {
@@ -279,7 +287,8 @@ function categoryIndex(data: AppData): Map<string, string> {
 
 function accountIndex(data: AppData): Map<string, string> {
   const map = new Map<string, string>();
-  for (const a of data.accounts) if (!a.hidden) map.set(a.name, a.id);
+  // 隐藏账户也参与匹配，避免导入时为一个已有账户再建一个同名账户
+  for (const a of data.accounts) map.set(a.name, a.id);
   return map;
 }
 
@@ -326,8 +335,8 @@ export function buildDrafts(
   const keys = existingKeys(data.txns);
   const drafts: DraftTxn[] = [];
   const issues: ImportIssue[] = [];
-  const missingCategories: string[] = [];
-  const missingAccounts: string[] = [];
+  const newCategories: string[] = [];
+  const newAccounts: string[] = [];
   let duplicates = 0;
 
   const start = headerIndex >= 0 ? headerIndex + 1 : 0;
@@ -338,7 +347,7 @@ export function buildDrafts(
       row: start + 1,
       reason: mapping.date === undefined ? '未选择日期列' : '未选择金额列',
     });
-    return { total, drafts, duplicates, issues, missingCategories, missingAccounts };
+    return { total, drafts, duplicates, issues, newCategories, newAccounts };
   }
 
   const cell = (row: Row, field: ImportField): string => {
@@ -388,37 +397,59 @@ export function buildDrafts(
       .filter(Boolean)
       .join('·');
     let categoryId: string | undefined;
+    let categoryName: string | undefined;
     if (categoryText) {
       categoryId = cats.get(categoryText);
       if (!categoryId) {
-        if (!missingCategories.includes(categoryText)) missingCategories.push(categoryText);
-        categoryId = defaultCategoryId;
+        // 本地没有这个分类：记下名字，导入时自动创建
+        categoryName = categoryText;
+        if (!newCategories.includes(categoryText)) newCategories.push(categoryText);
       }
     } else {
       categoryId = defaultCategoryId;
     }
 
     const accountText = cell(row, 'account');
-    let accountId = accountText ? accs.get(accountText) : undefined;
+    let accountId = (accountText ? accs.get(accountText) : undefined) ?? '';
+    let accountName: string | undefined;
     if (accountText && !accountId) {
-      if (!missingAccounts.includes(accountText)) missingAccounts.push(accountText);
+      // 本地没有这个账户：记下名字，导入时自动创建
+      accountName = accountText;
+      if (!newAccounts.includes(accountText)) newAccounts.push(accountText);
     }
-    if (!accountId) accountId = defaultAccountId;
-    if (!accountId) {
+    if (!accountId && !accountName) accountId = defaultAccountId;
+    if (!accountId && !accountName) {
       issues.push({ row: line, reason: '没有可用账户' });
       continue;
     }
 
     const note = cell(row, 'note') || cell(row, 'counterparty');
     const sourceId = cell(row, 'sourceId') || undefined;
-    const key = txnKey({ sourceId, occurredAt, type, amount, accountId, note });
+    const key = txnKey({
+      sourceId,
+      occurredAt,
+      type,
+      amount,
+      accountId: accountId || `new:${accountName}`,
+      note,
+    });
     if (keys.has(key)) {
       duplicates += 1;
       continue;
     }
     keys.add(key);
-    drafts.push({ type, amount, occurredAt, categoryId, accountId, note, sourceId });
+    drafts.push({
+      type,
+      amount,
+      occurredAt,
+      categoryId,
+      categoryName,
+      accountId,
+      accountName,
+      note,
+      sourceId,
+    });
   }
 
-  return { total, drafts, duplicates, issues, missingCategories, missingAccounts };
+  return { total, drafts, duplicates, issues, newCategories, newAccounts };
 }

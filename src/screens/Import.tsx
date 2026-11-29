@@ -26,7 +26,7 @@ import {
 } from '../import/csv';
 import { useStore } from '../store';
 import { ImportBatch } from '../types';
-import { Button, Card, Divider, Header, Screen, useTheme } from '../ui';
+import { Button, Card, Divider, Header, Screen, SheetRow, useTheme } from '../ui';
 import { accountName, categoryLabel, money, timeOf } from '../utils';
 
 const PREVIEW_COUNT = 15;
@@ -167,22 +167,36 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
   const doImport = () => {
     if (!result || result.drafts.length === 0) return;
     const skipped = result.duplicates + result.issues.length;
+    const created = [
+      result.newCategories.length ? `新建 ${result.newCategories.length} 个分类` : '',
+      result.newAccounts.length ? `新建 ${result.newAccounts.length} 个账户` : '',
+    ]
+      .filter(Boolean)
+      .join('、');
     Alert.alert(
       '导入账单',
-      `将导入 ${result.drafts.length} 笔${skipped ? `，跳过 ${skipped} 条` : ''}。`,
+      `将导入 ${result.drafts.length} 笔${created ? `，并自动${created}` : ''}${
+        skipped ? `，跳过 ${skipped} 条` : ''
+      }。`,
       [
         { text: '取消', style: 'cancel' },
         {
           text: '导入',
           onPress: () => {
-            const { id, count } = importTxns({
+            const { id, count, newCategories, newAccounts } = importTxns({
               txns: result.drafts,
               source: source || 'CSV',
               fileName,
               skipped,
             });
             reset();
-            Alert.alert('导入成功', `已导入 ${count} 笔账单`, [
+            const extra = [
+              newCategories ? `新建 ${newCategories} 个分类` : '',
+              newAccounts ? `新建 ${newAccounts} 个账户` : '',
+            ]
+              .filter(Boolean)
+              .join('、');
+            Alert.alert('导入成功', `已导入 ${count} 笔账单${extra ? `，${extra}` : ''}`, [
               { text: '撤销', style: 'destructive', onPress: () => undoImport(id) },
               { text: '好的' },
             ]);
@@ -222,7 +236,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                   文件需为 UTF-8 编码。支付宝的 GBK 编码 CSV 请先用 Excel 另存为「CSV UTF-8」。
                 </Text>
                 <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 6 }}>
-                  导入的历史账单会算进账户余额；对不上时去「资产」调整账户初始余额。
+                  账单里的账户、分类如果本地没有，导入时会按名字自动创建。
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
                   <Button
@@ -267,6 +281,9 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                           <Text style={{ fontSize: 12, color: t.sub, marginTop: 2 }}>
                             {b.at.slice(0, 10)} · 导入 {b.count} 笔
                             {b.skipped ? ` · 跳过 ${b.skipped}` : ''}
+                            {b.newCategories || b.newAccounts
+                              ? ` · 新建 ${(b.newCategories ?? 0) + (b.newAccounts ?? 0)} 个分类/账户`
+                              : ''}
                           </Text>
                         </View>
                         <Pressable onPress={() => confirmUndo(b)} hitSlop={10}>
@@ -355,7 +372,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
 
             <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
               <Text style={{ fontSize: 13, color: t.sub, marginBottom: 8, paddingHorizontal: 4 }}>
-                兜底设置
+                缺省设置
               </Text>
               <Card style={{ padding: 0, overflow: 'hidden' }}>
                 <Pressable
@@ -363,7 +380,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                   style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 46 }}
                 >
                   <Text style={{ flex: 1, fontSize: 14, color: t.text }}>
-                    对不上名字的账户记到
+                    账单没写账户时记到
                   </Text>
                   <Text style={{ fontSize: 13, color: t.primary, marginRight: 6 }}>
                     {defaultAccountId ? accountName(data, defaultAccountId) : '未选择'}
@@ -376,7 +393,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                   style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 46 }}
                 >
                   <Text style={{ flex: 1, fontSize: 14, color: t.text }}>
-                    对不上名字的分类记到
+                    账单没写分类时记到
                   </Text>
                   <Text style={{ fontSize: 13, color: t.primary, marginRight: 6 }}>
                     {defaultCategoryId ? categoryLabel(data, defaultCategoryId) : '未分类'}
@@ -384,21 +401,33 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                   <Ionicons name="chevron-forward" size={14} color={t.line} />
                 </Pressable>
               </Card>
+              <Text style={{ fontSize: 11, color: t.sub, marginTop: 6, paddingHorizontal: 4 }}>
+                只对「整列留空」生效；写了名字但本地没有的账户和分类会自动创建。
+              </Text>
             </View>
 
-            {result && (result.missingCategories.length > 0 || result.missingAccounts.length > 0) ? (
+            {result && (result.newCategories.length > 0 || result.newAccounts.length > 0) ? (
               <View style={{ paddingHorizontal: 16, marginTop: 12 }}>
                 <Card>
-                  {result.missingCategories.length > 0 ? (
-                    <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19 }}>
-                      分类未匹配：{listNames(result.missingCategories)}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="add-circle-outline" size={16} color={t.primary} />
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: t.text }}>
+                      导入时会自动新建
+                    </Text>
+                  </View>
+                  {result.newCategories.length > 0 ? (
+                    <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 6 }}>
+                      分类：{listNames(result.newCategories)}
                     </Text>
                   ) : null}
-                  {result.missingAccounts.length > 0 ? (
+                  {result.newAccounts.length > 0 ? (
                     <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 4 }}>
-                      账户未匹配：{listNames(result.missingAccounts)}
+                      账户：{listNames(result.newAccounts)}
                     </Text>
                   ) : null}
+                  <Text style={{ fontSize: 11, color: t.sub, marginTop: 6 }}>
+                    导入后可以在「分类管理」和「资产」里改名或隐藏。
+                  </Text>
                 </Card>
               </View>
             ) : null}
@@ -422,11 +451,13 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                       >
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 14, color: t.text }} numberOfLines={1}>
-                            {categoryLabel(data, d.categoryId)}
+                            {d.categoryId ? categoryLabel(data, d.categoryId) : d.categoryName ?? '未分类'}
+                            {!d.categoryId && d.categoryName ? '（新建）' : ''}
                           </Text>
                           <Text style={{ fontSize: 11, color: t.sub, marginTop: 2 }} numberOfLines={1}>
                             {d.occurredAt.slice(0, 10)} {timeOf(d.occurredAt)} ·{' '}
-                            {accountName(data, d.accountId)}
+                            {d.accountId ? accountName(data, d.accountId) : d.accountName}
+                            {!d.accountId && d.accountName ? '（新建）' : ''}
                             {d.note ? ` · ${d.note}` : ''}
                           </Text>
                         </View>
@@ -553,8 +584,8 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
         ) : null}
       </Sheet>
 
-      {/* 兜底账户 */}
-      <Sheet visible={accountOpen} title="选择兜底账户" onClose={() => setAccountOpen(false)}>
+      {/* 默认账户 */}
+      <Sheet visible={accountOpen} title="选择默认账户" onClose={() => setAccountOpen(false)}>
         {data.accounts
           .filter((a) => !a.hidden)
           .map((a) => (
@@ -570,8 +601,8 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
           ))}
       </Sheet>
 
-      {/* 兜底分类 */}
-      <Sheet visible={categoryOpen} title="选择兜底分类" onClose={() => setCategoryOpen(false)}>
+      {/* 默认分类 */}
+      <Sheet visible={categoryOpen} title="选择默认分类" onClose={() => setCategoryOpen(false)}>
         <SheetRow
           label="未分类"
           active={!defaultCategoryId}
@@ -656,34 +687,3 @@ function Sheet({
   );
 }
 
-function SheetRow({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active?: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 22,
-        minHeight: 48,
-        opacity: pressed ? 0.55 : 1,
-      })}
-    >
-      <Text
-        style={{ flex: 1, fontSize: 15, color: active ? t.primary : t.text }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-      {active ? <Ionicons name="checkmark" size={18} color={t.primary} /> : null}
-    </Pressable>
-  );
-}

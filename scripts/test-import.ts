@@ -1,4 +1,5 @@
 import { buildDrafts, detectMapping, detectSource, findHeader, headerLabels, parseCSV } from '../src/import/csv.ts';
+import { planEntities, splitCategoryPath, suggestAccountType } from '../src/import/entities.ts';
 import type { AppData } from '../src/types.ts';
 
 function dataWith(txns: AppData['txns'] = []): AppData {
@@ -48,7 +49,8 @@ function check(name: string, ok: boolean, extra?: unknown) {
   check('own/expense-account', res.drafts[0]?.accountId === 'a_wechat', res.drafts[0]);
   check('own/cat-label', res.drafts[0]?.categoryId === 'c1a', res.drafts[0]);
   check('own/amount', res.drafts[0]?.amount === 2550, res.drafts[0]);
-  check('own/income-account-fallback', res.drafts[1]?.accountId === 'a_cash', res.drafts[1]);
+  check('own/income-account-new', res.drafts[1]?.accountId === '' && res.drafts[1]?.accountName === '银行卡', res.drafts[1]);
+  check('own/new-accounts', res.newAccounts.length === 1 && res.newAccounts[0] === '银行卡', res.newAccounts);
 }
 
 /* 2. 微信账单 CSV（带前置说明行） */
@@ -147,6 +149,132 @@ function check(name: string, ok: boolean, extra?: unknown) {
     defaultAccountId: 'a_cash',
   });
   check('amount/fen', res.drafts[0]?.amount === 10, res.drafts[0]);
+}
+
+/* 7. 对不上名字的分类 / 账户：不再兜底，交给导入时自动创建 */
+{
+  const text = [
+    '日期,类型,分类,账户,金额,备注',
+    '2026-05-01 12:00,支出,餐饮·夜宵,招行信用卡,-32.00,烧烤',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const map = detectMapping(headerLabels(rows, hi));
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_cash' });
+  check('auto/draft-kept', res.drafts.length === 1, res);
+  check(
+    'auto/category-name',
+    res.drafts[0]?.categoryId === undefined && res.drafts[0]?.categoryName === '餐饮·夜宵',
+    res.drafts[0],
+  );
+  check(
+    'auto/account-name',
+    res.drafts[0]?.accountId === '' && res.drafts[0]?.accountName === '招行信用卡',
+    res.drafts[0],
+  );
+  check('auto/new-categories', res.newCategories.join() === '餐饮·夜宵', res.newCategories);
+  check('auto/new-accounts', res.newAccounts.join() === '招行信用卡', res.newAccounts);
+
+  const plan = planEntities(dataWith(), res.drafts);
+  check(
+    'auto/plan-accounts',
+    plan.accounts.length === 1 && plan.accounts[0].name === '招行信用卡',
+    plan.accounts,
+  );
+  check('auto/account-type', plan.accounts[0]?.type === 'credit', plan.accounts[0]);
+  check(
+    'auto/plan-category',
+    plan.categories.length === 1 &&
+      plan.categories[0].name === '夜宵' &&
+      plan.categories[0].parentId === 'c1' &&
+      plan.categories[0].color === '#f00',
+    plan.categories,
+  );
+  check(
+    'auto/plan-resolved',
+    plan.resolved[0].accountId === plan.accounts[0]?.id &&
+      plan.resolved[0].categoryId === plan.categories[0]?.id,
+    plan.resolved,
+  );
+}
+
+/* 8. 同一个新账户只建一次；新建分类区分父/子，已存在的复用 */
+{
+  const plan = planEntities(dataWith(), [
+    { type: 'expense', amount: 1, occurredAt: '2026-06-01T00:00:00.000Z', accountId: '', accountName: '招行信用卡', note: '' },
+    { type: 'expense', amount: 2, occurredAt: '2026-06-02T00:00:00.000Z', accountId: '', accountName: '招行信用卡', note: '' },
+    { type: 'expense', amount: 3, occurredAt: '2026-06-03T00:00:00.000Z', accountId: 'a_cash', categoryName: '交通', note: '' },
+    { type: 'income', amount: 4, occurredAt: '2026-06-04T00:00:00.000Z', accountId: 'a_cash', categoryName: '工资', note: '' },
+  ]);
+  check('plan/dedupe-account', plan.accounts.length === 1, plan.accounts);
+  check(
+    'plan/same-account-id',
+    plan.resolved[0].accountId === plan.resolved[1].accountId && !!plan.resolved[0].accountId,
+    plan.resolved,
+  );
+  check(
+    'plan/new-root',
+    plan.categories.some((c) => c.name === '交通' && !c.parentId && c.type === 'expense'),
+    plan.categories,
+  );
+  check(
+    'plan/existing-cat-reused',
+    plan.resolved[3].categoryId === 'c2' && !plan.categories.some((c) => c.name === '工资'),
+    { resolved: plan.resolved[3], cats: plan.categories },
+  );
+}
+
+/* 9. 去重键要区分「待新建的不同账户」 */
+{
+  const text = [
+    '日期,类型,金额,账户,备注',
+    '2026-06-01 10:00,支出,18.00,现金,咖啡',
+    '2026-06-01 10:00,支出,18.00,招行信用卡,咖啡',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const map = detectMapping(headerLabels(rows, hi));
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_cash' });
+  check('dedupe/different-new-account', res.drafts.length === 2 && res.duplicates === 0, res);
+}
+
+/* 10. 辅助函数 */
+{
+  check('helper/split', splitCategoryPath('餐饮/午餐').join('|') === '餐饮|午餐', splitCategoryPath('餐饮/午餐'));
+  check('helper/split-empty', splitCategoryPath(' 餐饮 ').join('|') === '餐饮', splitCategoryPath(' 餐饮 '));
+  check('helper/type-wechat', suggestAccountType('微信零钱') === 'wechat', suggestAccountType('微信零钱'));
+  check('helper/type-credit', suggestAccountType('招商银行信用卡') === 'credit', suggestAccountType('招商银行信用卡'));
+  check('helper/type-debit', suggestAccountType('工资卡') === 'debit', suggestAccountType('工资卡'));
+  check('helper/type-other', suggestAccountType('某宝') === 'other', suggestAccountType('某宝'));
+}
+
+/* 11. 归档的分类同名再次出现 → 重新启用，而不是新建重名分类 */
+{
+  const base = dataWith();
+  const data: AppData = {
+    ...base,
+    categories: [
+      ...base.categories,
+      { id: 'c_dead', name: '旧分类', type: 'expense', icon: 'x', color: '#00f', sort: 9, archived: true },
+      { id: 'c1x', name: '夜宵', type: 'expense', icon: 'x', color: '#f00', sort: 9, parentId: 'c1', archived: true },
+    ],
+  };
+  const plan = planEntities(data, [
+    { type: 'expense', amount: 1, occurredAt: '2026-07-01T00:00:00.000Z', accountId: 'a_cash', categoryName: '旧分类', note: '' },
+    { type: 'expense', amount: 2, occurredAt: '2026-07-02T00:00:00.000Z', accountId: 'a_cash', categoryName: '餐饮·夜宵', note: '' },
+  ]);
+  check(
+    'revive/root',
+    plan.revived.some((c) => c.id === 'c_dead') && plan.resolved[0].categoryId === 'c_dead',
+    plan,
+  );
+  check(
+    'revive/child',
+    plan.revived.some((c) => c.id === 'c1x') && plan.resolved[1].categoryId === 'c1x',
+    plan,
+  );
+  check('revive/no-new', plan.categories.length === 0, plan.categories);
+  check('revive/flag', plan.revived.every((c) => !c.archived), plan.revived);
 }
 
 if (failed) {

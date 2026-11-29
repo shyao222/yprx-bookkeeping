@@ -10,12 +10,12 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Divider, Header, RoundIcon, Screen, useTheme } from '../ui';
+import { Button, Card, Divider, Header, RoundIcon, Screen, SettingsButton, useTheme } from '../ui';
 import { useStore } from '../store';
 import { Account } from '../types';
 import { balances, centsToText, money, parseAmount } from '../utils';
 
-export function AssetsScreen() {
+export function AssetsScreen({ onOpenSettings }: { onOpenSettings: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { data, addAccount, updateAccount, removeAccount } = useStore();
@@ -35,9 +35,12 @@ export function AssetsScreen() {
       <Header
         title="资产"
         right={
-          <Pressable onPress={() => setCreating(true)} hitSlop={12}>
-            <Ionicons name="add" size={24} color={t.primary} />
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <SettingsButton onPress={onOpenSettings} />
+            <Pressable onPress={() => setCreating(true)} hitSlop={12}>
+              <Ionicons name="add" size={24} color={t.primary} />
+            </Pressable>
+          </View>
         }
       />
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}>

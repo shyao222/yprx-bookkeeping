@@ -2,11 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { Card, Empty, MonthSwitcher, Screen, Segmented, useTheme } from '../ui';
+import { Card, Empty, MonthSwitcher, Screen, Segmented, SettingsButton, useTheme } from '../ui';
 import { useStore } from '../store';
 import { categoryTotals, fmtCents, lastMonths, money, monthOf, monthTotals } from '../utils';
 
-export function StatsScreen() {
+export function StatsScreen({ onOpenSettings }: { onOpenSettings: () => void }) {
   const t = useTheme();
   const { data } = useStore();
   const [month, setMonth] = useState(monthOf(new Date()));
@@ -21,11 +21,19 @@ export function StatsScreen() {
 
   return (
     <Screen>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: 20,
+          paddingTop: 10,
+          paddingBottom: 2,
+        }}
+      >
+        <Text style={{ flex: 1, fontSize: 24, fontWeight: '700', color: t.text }}>统计</Text>
+        <SettingsButton onPress={onOpenSettings} />
+      </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 150 }}>
-        <View style={{ paddingHorizontal: 20, paddingTop: 10 }}>
-          <Text style={{ fontSize: 24, fontWeight: '700', color: t.text }}>统计</Text>
-        </View>
-
         <View style={{ marginTop: 6 }}>
           <MonthSwitcher month={month} onChange={setMonth} />
         </View>

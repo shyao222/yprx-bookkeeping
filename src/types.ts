@@ -47,6 +47,12 @@ export interface ImportBatch {
   count: number;
   skipped: number;
   txnIds: string[];
+  /** 这次导入自动新建的分类 / 账户数量 */
+  newCategories?: number;
+  newAccounts?: number;
+  /** 这次导入自动新建的分类 / 账户 id，撤销时清掉没被用到的 */
+  createdCategoryIds?: string[];
+  createdAccountIds?: string[];
 }
 
 export interface Settings {

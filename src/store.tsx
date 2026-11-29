@@ -10,6 +10,8 @@ import React, {
 } from 'react';
 import { Account, AppData, Category, ImportBatch, Settings, Txn } from './types';
 import { newId, childIcon, seedChildrenFor, seedData } from './seed';
+import type { DraftTxn } from './import/csv';
+import { planEntities } from './import/entities';
 import { ymd } from './utils';
 
 const KEY = 'jz:data:v1';
@@ -84,11 +86,11 @@ type StoreValue = {
   setSettings: (patch: Partial<Settings>) => void;
   replaceData: (d: AppData) => void;
   importTxns: (input: {
-    txns: Omit<Txn, 'id' | 'createdAt' | 'updatedAt' | 'importId'>[];
+    txns: DraftTxn[];
     source: string;
     fileName?: string;
     skipped: number;
-  }) => { id: string; count: number };
+  }) => { id: string; count: number; newCategories: number; newAccounts: number };
   undoImport: (id: string) => number;
   listSnapshots: () => Promise<{ key: string; day: string }[]>;
   restoreSnapshot: (key: string) => Promise<void>;
@@ -265,50 +267,99 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const replaceData = useCallback((d: AppData) => setData(migrate(d)), []);
 
-  /** 批量写入导入的账单，并记一条可撤销的导入批次 */
+  /** 批量写入导入的账单：先补全对不上名字的账户/分类，再记一条可撤销的导入批次 */
   const importTxns = useCallback(
     (input: {
-      txns: Omit<Txn, 'id' | 'createdAt' | 'updatedAt' | 'importId'>[];
+      txns: DraftTxn[];
       source: string;
       fileName?: string;
       skipped: number;
     }) => {
       const now = new Date().toISOString();
       const importId = newId('imp');
-      const created: Txn[] = input.txns.map((t) => ({
-        ...t,
-        id: newId('txn'),
-        createdAt: now,
-        updatedAt: now,
-        importId,
-      }));
+      // 账单里出现、本地没有的账户和分类，在这里按名字创建
+      const plan = planEntities(ref.current, input.txns);
+      const created: Txn[] = [];
+      let dropped = 0;
+      input.txns.forEach((t, i) => {
+        const { accountId, categoryId } = plan.resolved[i];
+        if (!accountId) {
+          dropped += 1;
+          return;
+        }
+        created.push({
+          id: newId('txn'),
+          type: t.type,
+          amount: t.amount,
+          occurredAt: t.occurredAt,
+          categoryId,
+          accountId,
+          note: t.note,
+          sourceId: t.sourceId,
+          createdAt: now,
+          updatedAt: now,
+          importId,
+        });
+      });
       const batch: ImportBatch = {
         id: importId,
         at: now,
         source: input.source,
         fileName: input.fileName,
         count: created.length,
-        skipped: input.skipped,
+        skipped: input.skipped + dropped,
         txnIds: created.map((t) => t.id),
+        newCategories: plan.categories.length,
+        newAccounts: plan.accounts.length,
+        createdCategoryIds: plan.categories.map((c) => c.id),
+        createdAccountIds: plan.accounts.map((a) => a.id),
       };
+      const revivedIds = new Set(plan.revived.map((c) => c.id));
       setData((d) => ({
         ...d,
+        categories: [
+          ...d.categories.map((c) => (revivedIds.has(c.id) ? { ...c, archived: false } : c)),
+          ...plan.categories,
+        ],
+        accounts: [...d.accounts, ...plan.accounts],
         txns: [...created, ...d.txns],
         imports: [batch, ...d.imports].slice(0, 50),
       }));
-      return { id: importId, count: created.length };
+      return {
+        id: importId,
+        count: created.length,
+        newCategories: plan.categories.length,
+        newAccounts: plan.accounts.length,
+      };
     },
     [],
   );
 
-  /** 撤销一次导入，整批删除对应的账单 */
+  /** 撤销一次导入：删掉这批账单，并清理因此新建、现在没人用的账户/分类 */
   const undoImport = useCallback((id: string) => {
     const removed = ref.current.txns.filter((t) => t.importId === id).length;
-    setData((d) => ({
-      ...d,
-      txns: d.txns.filter((t) => t.importId !== id),
-      imports: d.imports.filter((b) => b.id !== id),
-    }));
+    setData((d) => {
+      const batch = d.imports.find((b) => b.id === id);
+      const keep = d.txns.filter((t) => t.importId !== id);
+      const imports = d.imports.filter((b) => b.id !== id);
+      if (!batch) return { ...d, txns: keep, imports };
+      const usedCats = new Set(keep.map((t) => t.categoryId).filter(Boolean) as string[]);
+      const usedAccs = new Set<string>();
+      for (const t of keep) {
+        usedAccs.add(t.accountId);
+        if (t.toAccountId) usedAccs.add(t.toAccountId);
+      }
+      const createdCats = new Set(batch.createdCategoryIds ?? []);
+      const createdAccs = new Set(batch.createdAccountIds ?? []);
+      const categories = d.categories.filter((c) => {
+        if (!createdCats.has(c.id)) return true;
+        if (usedCats.has(c.id)) return true;
+        // 还有保留下来的账单挂在它的子分类上，就保留这个父分类
+        return d.categories.some((x) => x.parentId === c.id && usedCats.has(x.id));
+      });
+      const accounts = d.accounts.filter((a) => !createdAccs.has(a.id) || usedAccs.has(a.id));
+      return { ...d, txns: keep, categories, accounts, imports };
+    });
     return removed;
   }, []);
 

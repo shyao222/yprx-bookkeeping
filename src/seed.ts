@@ -1,4 +1,4 @@
-import { Account, AppData, Category } from './types';
+import type { Account, AppData, Category } from './types';
 
 let counter = 0;
 export function newId(prefix = 'id'): string {
@@ -143,6 +143,15 @@ export const COLOR_CHOICES = [
   '#5AC8FA', '#2FB8C6', '#00A3A3', '#21B573', '#34A853',
   '#1F9D6B', '#FFB020', '#B07C3E', '#6C7A89', '#9AA0A6',
 ];
+
+const SEED_META = new Map<string, { icon: string; color: string }>();
+for (const c of [...EXPENSE, ...INCOME]) SEED_META.set(c.name, { icon: c.icon, color: c.color });
+
+/** 预置分类的图标 / 颜色，导入时自动建同名分类可以沿用 */
+export function seedCategoryMeta(name: string): { icon: string; color: string } | undefined {
+  const hit = SEED_META.get(name);
+  return hit ? { ...hit } : undefined;
+}
 
 export function seedData(): AppData {
   const categories: Category[] = [];

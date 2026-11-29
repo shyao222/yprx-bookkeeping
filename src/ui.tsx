@@ -59,6 +59,58 @@ export function IconButton({
   );
 }
 
+/** 右上角的「我的 / 设置」入口，替代原来的底部 Tab */
+export function SettingsButton({ onPress }: { onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel="设置"
+      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+    >
+      <Ionicons name="person-circle-outline" size={30} color={t.text} />
+    </Pressable>
+  );
+}
+
+/** 底部弹层里的一行可选项 */
+export function SheetRow({
+  label,
+  active,
+  onPress,
+  icon,
+}: {
+  label: string;
+  active?: boolean;
+  onPress: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 22,
+        minHeight: 48,
+        opacity: pressed ? 0.55 : 1,
+      })}
+    >
+      {icon ? <Ionicons name={icon} size={18} color={t.sub} style={{ marginRight: 10 }} /> : null}
+      <Text
+        style={{ flex: 1, fontSize: 15, color: active ? t.primary : t.text }}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+      {active ? <Ionicons name="checkmark" size={18} color={t.primary} /> : null}
+    </Pressable>
+  );
+}
+
 export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
   const t = useTheme();
   return <View style={[styles.card, { backgroundColor: t.card }, style]}>{children}</View>;

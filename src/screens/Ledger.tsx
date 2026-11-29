@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Card, Empty, MonthSwitcher, Screen, TxnRow, useTheme } from '../ui';
+import { Card, Empty, MonthSwitcher, Screen, SettingsButton, TxnRow, useTheme } from '../ui';
 import { useStore } from '../store';
 import { Txn } from '../types';
 import { dayLabel, money, monthKeyOf, monthOf, sortTxns, subtreeIds } from '../utils';
@@ -17,7 +17,13 @@ import { dayLabel, money, monthKeyOf, monthOf, sortTxns, subtreeIds } from '../u
 type Section = { key: string; total: number; data: Txn[] };
 type Filter = 'all' | 'expense' | 'income' | 'transfer';
 
-export function LedgerScreen({ onOpenEntry }: { onOpenEntry: (txn?: Txn) => void }) {
+export function LedgerScreen({
+  onOpenEntry,
+  onOpenSettings,
+}: {
+  onOpenEntry: (txn?: Txn) => void;
+  onOpenSettings: () => void;
+}) {
   const t = useTheme();
   const { data } = useStore();
   const [month, setMonth] = useState(monthOf(new Date()));
@@ -93,13 +99,6 @@ export function LedgerScreen({ onOpenEntry }: { onOpenEntry: (txn?: Txn) => void
 
   const header = (
     <View>
-      <View style={{ paddingHorizontal: 20, paddingTop: 10 }}>
-        <Text style={{ fontSize: 24, fontWeight: '700', color: t.text }}>记账</Text>
-        <Text style={{ fontSize: 12, color: t.sub, marginTop: 2 }}>
-          本月 {monthTxns.length} 笔 · 支出 {money(totalExpense)}
-        </Text>
-      </View>
-
       <View style={{ marginTop: 6 }}>
         <MonthSwitcher month={month} onChange={setMonth} />
       </View>
@@ -253,6 +252,24 @@ export function LedgerScreen({ onOpenEntry }: { onOpenEntry: (txn?: Txn) => void
 
   return (
     <Screen>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: 20,
+          paddingTop: 10,
+          paddingBottom: 2,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 24, fontWeight: '700', color: t.text }}>账本</Text>
+          <Text style={{ fontSize: 12, color: t.sub, marginTop: 2 }}>
+            本月 {monthTxns.length} 笔 · 支出 {money(totalExpense)}
+          </Text>
+        </View>
+        <SettingsButton onPress={onOpenSettings} />
+      </View>
+
       <SectionList<Txn, Section>
         sections={sections}
         keyExtractor={(item) => item.id}
