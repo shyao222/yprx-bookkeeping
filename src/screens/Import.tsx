@@ -27,7 +27,7 @@ import {
 import { useStore } from '../store';
 import { planEntities } from '../import/entities';
 import { ImportBatch } from '../types';
-import { Button, Card, Divider, Header, Screen, Segmented, SheetRow, useTheme } from '../ui';
+import { Button, Card, Divider, Header, Screen, SheetRow, useTheme } from '../ui';
 import { accountName, categoryLabel, money, timeOf } from '../utils';
 
 const PREVIEW_COUNT = 15;
@@ -35,11 +35,8 @@ const PREVIEW_COUNT = 15;
 export function ImportScreen({ onBack }: { onBack: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { data, importTxns, undoImport, replaceData } = useStore();
+  const { data, importTxns, undoImport } = useStore();
 
-  /** bill = 按笔追加 CSV；json = 用完整备份覆盖恢复 */
-  const [mode, setMode] = useState<'bill' | 'json'>('bill');
-  const [jsonText, setJsonText] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [fileName, setFileName] = useState<string | undefined>();
   const [source, setSource] = useState('');
@@ -218,109 +215,20 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
     );
   };
 
-  const doJsonImport = () => {
-    try {
-      const parsed = JSON.parse(jsonText);
-      if (!parsed || !Array.isArray(parsed.txns)) throw new Error('格式不对');
-      replaceData(parsed);
-      setJsonText('');
-      Alert.alert('恢复成功', `已恢复 ${parsed.txns.length} 笔账单`);
-    } catch (e) {
-      Alert.alert('恢复失败', '请确认粘贴的是本 App「导出 → JSON」得到的完整内容');
-    }
-  };
-
   const pickLabel = pickField
     ? FIELD_DEFS.find((f) => f.key === pickField)?.label ?? ''
     : '';
 
-  const header = (
-    <Header
-      title="导入"
-      left={
-        <Pressable onPress={onBack} hitSlop={12}>
-          <Ionicons name="chevron-back" size={24} color={t.text} />
-        </Pressable>
-      }
-    />
-  );
-
-  const modeSwitch = (
-    <View style={{ paddingHorizontal: 16, marginTop: 2, marginBottom: 10 }}>
-      <Segmented
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'bill', label: '账单 CSV' },
-          { value: 'json', label: '备份 JSON' },
-        ]}
-      />
-    </View>
-  );
-
-  if (mode === 'json') {
-    return (
-      <Screen>
-        {header}
-        {modeSwitch}
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
-          <View style={{ paddingHorizontal: 16 }}>
-            <Card>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: t.text }}>
-                用 JSON 备份恢复
-              </Text>
-              <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 8 }}>
-                粘贴之前「导出 → JSON」得到的完整内容。它会用备份里的分类、账户、账单和设置
-                整体覆盖当前数据，适合换机或误操作后恢复。
-              </Text>
-              <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 6 }}>
-                和「账单 CSV」的区别：CSV 是按笔追加账单，不会动现有分类和账户；JSON
-                是整份数据覆盖。
-              </Text>
-              <TextInput
-                value={jsonText}
-                onChangeText={setJsonText}
-                multiline
-                textAlignVertical="top"
-                placeholder='{"version":5,"txns":[...]}'
-                placeholderTextColor={t.sub}
-                style={{
-                  height: 220,
-                  backgroundColor: t.card2,
-                  borderRadius: 12,
-                  padding: 10,
-                  marginTop: 12,
-                  color: t.text,
-                  fontSize: 12,
-                }}
-              />
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-                <Button
-                  title="清空"
-                  kind="ghost"
-                  style={{ flex: 1 }}
-                  disabled={!jsonText}
-                  onPress={() => setJsonText('')}
-                />
-                <Button
-                  title="恢复并覆盖"
-                  icon="cloud-upload-outline"
-                  style={{ flex: 1 }}
-                  disabled={!jsonText.trim()}
-                  onPress={doJsonImport}
-                />
-              </View>
-            </Card>
-          </View>
-        </ScrollView>
-      </Screen>
-    );
-  }
-
   return (
     <Screen>
-      {header}
-      {modeSwitch}
+      <Header
+        title="导入账单"
+        left={
+          <Pressable onPress={onBack} hitSlop={12}>
+            <Ionicons name="chevron-back" size={24} color={t.text} />
+          </Pressable>
+        }
+      />
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
         {rows === null ? (
           <>

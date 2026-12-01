@@ -13,6 +13,7 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EntrySheet } from './src/EntrySheet';
 import { AssetsScreen } from './src/screens/Assets';
+import { BackupScreen } from './src/screens/Backup';
 import { ImportScreen } from './src/screens/Import';
 import { LedgerScreen } from './src/screens/Ledger';
 import { CategoriesScreen } from './src/screens/Manage';
@@ -24,7 +25,7 @@ import { Txn } from './src/types';
 import { ThemeProvider, useTheme } from './src/ui';
 
 type TabKey = 'ledger' | 'assets' | 'stats';
-type SubKey = 'settings' | 'categories' | 'import';
+type SubKey = 'settings' | 'categories' | 'import' | 'backup';
 
 const TABS: {
   key: TabKey;
@@ -120,12 +121,14 @@ function Root() {
   const sub = subs[subs.length - 1];
   if (sub === 'categories') return <CategoriesScreen onBack={popSub} />;
   if (sub === 'import') return <ImportScreen onBack={popSub} />;
+  if (sub === 'backup') return <BackupScreen onBack={popSub} />;
   if (sub === 'settings') {
     return (
       <SettingsScreen
         onBack={popSub}
         onOpenCategories={() => pushSub('categories')}
         onOpenImport={() => pushSub('import')}
+        onOpenBackup={() => pushSub('backup')}
       />
     );
   }

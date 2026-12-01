@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Account, AppData, Category, ImportBatch, Settings, Txn } from './types';
+import { Account, AppData, BackupEvery, Category, ImportBatch, Settings, Txn } from './types';
 import { newId, childIcon, seedChildrenFor, seedData } from './seed';
 import type { DraftTxn } from './import/csv';
 import { planEntities } from './import/entities';
@@ -29,6 +29,23 @@ function byteSize(text: string): number {
     bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
   }
   return bytes;
+}
+
+function daysBetween(from: string, to: string): number {
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  return Math.round(
+    (Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000,
+  );
+}
+
+/** 按设置的间隔判断今天该不该存快照 */
+function backupDue(latestDay: string | undefined, every: BackupEvery): boolean {
+  if (!latestDay) return true;
+  const days = daysBetween(latestDay, ymd(new Date()));
+  if (every === 'day') return days >= 1;
+  if (every === 'week') return days >= 7;
+  return days >= 30;
 }
 
 /** v1 → v2：给默认父分类补上二级分类（只补一次） */
@@ -66,8 +83,13 @@ function migrate(raw: any): AppData {
   const base = seedData();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.txns)) return base;
   const data: AppData = {
-    version: 5,
-    settings: { ...base.settings, ...(raw.settings ?? {}) },
+    version: 6,
+    settings: {
+      ...base.settings,
+      ...(raw.settings ?? {}),
+      // 老数据没有 backup 字段，补默认值（每天自动备份）
+      backup: { ...base.settings.backup, ...(raw.settings?.backup ?? {}) },
+    },
     categories:
       Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
     accounts: Array.isArray(raw.accounts) && raw.accounts.length ? raw.accounts : base.accounts,
@@ -79,7 +101,8 @@ function migrate(raw: any): AppData {
   const from = raw.version ?? 1;
   if (from < 2) upgradeCategories(data);
   if (from < 3) refreshChildIcons(data);
-  // v4 → v5：账户多了可选的 bank 字段，老数据不需要补任何东西
+  // v4 → v5：账户多了可选的 bank 字段
+  // v5 → v6：设置多了 backup（自动备份开关 / 间隔），老数据用默认值
   return data;
 }
 
@@ -124,6 +147,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const ref = useRef<AppData>(data);
   ref.current = data;
+  /** 今天是否已经检查过快照（避免每次改动都读 AsyncStorage） */
+  const snapDayRef = useRef<string>('');
 
   useEffect(() => {
     let alive = true;
@@ -141,14 +166,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  /** 写快照：一天一份；和上一份内容一样就跳过；份数或总体积超限时删最旧的 */
-  const writeSnap = useCallback(async (d: AppData) => {
-    const key = `${SNAP}${ymd(new Date())}`;
+  /** 写快照：按设置的间隔（每天/每周/每月）；内容一样就跳过；份数或体积超限删最旧的 */
+  const writeSnap = useCallback(async (d: AppData, opts?: { force?: boolean }) => {
+    const force = opts?.force ?? false;
+    const today = ymd(new Date());
+    const key = `${SNAP}${today}`;
+    if (!force) {
+      // 同一次启动、同一天只检查一次，避免每次改动都去读快照
+      if (snapDayRef.current === today) return;
+      snapDayRef.current = today;
+      if (!d.settings.backup.auto) return;
+    }
     const exists = await AsyncStorage.getItem(key);
-    if (exists) return;
+    if (exists && !force) return;
     const json = JSON.stringify(d);
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(SNAP)).sort();
-    const lastKey = keys[keys.length - 1];
+    if (!force) {
+      const latest = keys.filter((k) => k !== key).pop();
+      const latestDay = latest ? latest.slice(SNAP.length) : undefined;
+      if (!backupDue(latestDay, d.settings.backup.every)) return;
+    }
+    const lastKey = [...keys].reverse().find((k) => k !== key);
     if (lastKey) {
       const last = await AsyncStorage.getItem(lastKey);
       // 内容和上一份完全一样（比如撤销回原状），没必要再存一份
@@ -430,7 +468,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const backupNow = useCallback(async () => {
     await AsyncStorage.removeItem(`${SNAP}${ymd(new Date())}`);
-    await writeSnap(ref.current);
+    snapDayRef.current = '';
+    // 手动备份不受间隔限制，也不去重
+    await writeSnap(ref.current, { force: true });
   }, [writeSnap]);
 
   const value = useMemo<StoreValue>(

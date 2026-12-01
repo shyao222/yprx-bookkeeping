@@ -14,7 +14,7 @@ function dataWith(txns: AppData['txns'] = []): AppData {
     { id: 'a_alipay', name: '支付宝', type: 'alipay' as const, initialBalance: 0, hidden: false, sort: 1 },
     { id: 'a_cash', name: '现金', type: 'cash' as const, initialBalance: 0, hidden: false, sort: 2 },
   ];
-  return { version: 5, settings: { theme: 'system', currency: 'CNY' }, categories: cats, accounts, txns, imports: [] };
+  return { version: 6, settings: { theme: 'system', currency: 'CNY', backup: { auto: true, every: 'day' as const } }, categories: cats, accounts, txns, imports: [] };
 }
 
 let failed = 0;

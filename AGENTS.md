@@ -9,6 +9,7 @@
 - 图表：`react-native-svg` 手写环形图 + View 柱状图
 - 组件图标：`@expo/vector-icons`（Ionicons）
 - 磨砂：`expo-blur`（Android 用 `blurMethod="dimezisBlurViewSdk31Plus"` + `BlurTargetView`）
+- 文件分享：`expo-sharing`（导出 JSON 走「写缓存文件 + 分享」，避免大文本触发 Intent 大小限制）
 - 导航：不用路由库，`App.tsx` 里用 state 切 Tab；子页面是栈（`SubKey[]`），返回键逐级退
 
 ## 目录
@@ -25,7 +26,7 @@ src/import/csv.ts    CSV 解析、表头识别、字段映射、转账、去重�
 src/import/entities.ts 导入时按名字补全账户 / 分类（纯函数，可单测）
 src/ui.tsx           主题 Context + Card/Segmented/TxnRow/BankBadge/SettingsButton 等
 src/EntrySheet.tsx   记一笔 / 编辑 / 转账
-src/screens/         Ledger / Stats / Assets / Settings / Manage / Import
+src/screens/         Ledger / Stats / Assets / Settings / Backup / Manage / Import
 scripts/shot.ps1     重启 App + 截图
 scripts/logs.ps1     崩溃与 JS 错误
 scripts/test-import.ts  CSV 导入解析、去重、自动建账户/分类、转账测试
@@ -73,8 +74,8 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 删除父分类会连同子分类一起删除/归档。
 - 金额一律整数「分」，禁止浮点元。
 - 时间一律 ISO 字符串，展示时再格式化。
-- 账户 `bank` 存 `banks.ts` 的 id，只有储蓄卡 / 信用卡会设置；数据版本 `version: 5`。
-- 数据结构变更必须：改 `types.ts` 的 `version`、在 `store.tsx` 的 `migrate()` 里加一档迁移。
+- 账户 `bank` 存 `banks.ts` 的 id，只有储蓄卡 / 信用卡会设置；`settings.backup = { auto, every }` 控制自动备份（`every: 'day' | 'week' | 'month'`）；数据版本 `version: 6`。
+- 数据结构变更必须：改 `types.ts` 的 `version`、在 `store.tsx` 的 `migrate()` 里加一档迁移；`migrate()` 会给老数据补 `settings.backup` 默认值。
 
 ## 账单导入约定
 
@@ -93,14 +94,15 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 列表项点击用 `TxnRow`，不要重复写样式。
 - 底部导航是三段胶囊 + 右侧圆形新增（`App.tsx` 的 `TabBar`），不再有「我的」Tab；设置入口是各页右上角的 `SettingsButton`。
 - 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。
-- 子页面（设置 / 分类管理 / 导入）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App。
+- 子页面（设置 / 分类管理 / 导入 / 备份与恢复）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App。
 - 内容区底部留白至少 150，避免被悬浮导航挡住。
-- 快照（`jz:snap:YYYY-MM-DD`）策略：一天一份；内容与上一份完全相同则跳过；最多 `MAX_SNAPS=7` 份，总量超过 `SNAP_BUDGET=8MB` 时删最旧的；`listSnapshots()` 返回 `bytes`（UTF-8 估算）和 `txns` 供设置页展示。
+- 快照（`jz:snap:YYYY-MM-DD`）策略：按 `settings.backup.every`（每天 / 每周 / 每月）自动存，关掉 auto 后只手动；内容与上一份完全相同则跳过；最多 `MAX_SNAPS=7` 份，总量超过 `SNAP_BUDGET=8MB` 时删最旧的；`writeSnap()` 每次启动每天只检查一次，手动备份用 `{ force: true }` 绕过去重和间隔。
+- JSON 备份：导出用 `new File(Paths.cache, ...)` 写文件再 `Sharing.shareAsync`，不要用 `Share.share` 发大文本（Android 会因 Intent 大小限制静默失败）；导入支持文件选择（DocumentPicker）和粘贴两种。
 
 ## 已知限制
 
 - 账户不能拖拽排序。
-- 导出走系统分享面板（文本），不是文件。
+- 导出 CSV 走系统分享面板的文本消息；导出 JSON 走缓存文件 + 分享（`expo-sharing`）。
 - 只支持 CNY 显示，多币种是 P1。
 - 未接后端，换机靠导出/导入 JSON。
 - 账单导入只支持 UTF-8 的 CSV：微信导出的 xlsx、支付宝 GBK 编码的 CSV 需要先转成 UTF-8 CSV。

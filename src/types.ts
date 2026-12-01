@@ -1,5 +1,7 @@
 export type TxnType = 'expense' | 'income' | 'transfer';
 export type AccountType = 'cash' | 'debit' | 'credit' | 'alipay' | 'wechat' | 'other';
+/** 自动备份间隔 */
+export type BackupEvery = 'day' | 'week' | 'month';
 
 export interface Account {
   id: string;
@@ -62,10 +64,12 @@ export interface Settings {
   currency: string;
   lastCategoryId?: string;
   lastAccountId?: string;
+  /** 自动备份：是否开启 + 间隔（每天 / 每周 / 每月） */
+  backup: { auto: boolean; every: BackupEvery };
 }
 
 export interface AppData {
-  version: 5;
+  version: 6;
   settings: Settings;
   categories: Category[];
   accounts: Account[];
