@@ -8,6 +8,8 @@ export interface Account {
   initialBalance: number; // 单位：分
   hidden: boolean;
   sort: number;
+  /** 银行 id（见 src/banks.ts），储蓄卡 / 信用卡用来显示对应银行图标 */
+  bank?: string;
 }
 
 export interface Category {
@@ -63,7 +65,7 @@ export interface Settings {
 }
 
 export interface AppData {
-  version: 4;
+  version: 5;
   settings: Settings;
   categories: Category[];
   accounts: Account[];

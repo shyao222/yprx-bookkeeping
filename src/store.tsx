@@ -53,7 +53,7 @@ function migrate(raw: any): AppData {
   const base = seedData();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.txns)) return base;
   const data: AppData = {
-    version: 4,
+    version: 5,
     settings: { ...base.settings, ...(raw.settings ?? {}) },
     categories:
       Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
@@ -66,6 +66,7 @@ function migrate(raw: any): AppData {
   const from = raw.version ?? 1;
   if (from < 2) upgradeCategories(data);
   if (from < 3) refreshChildIcons(data);
+  // v4 → v5：账户多了可选的 bank 字段，老数据不需要补任何东西
   return data;
 }
 
@@ -282,8 +283,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const created: Txn[] = [];
       let dropped = 0;
       input.txns.forEach((t, i) => {
-        const { accountId, categoryId } = plan.resolved[i];
+        const { accountId, categoryId, toAccountId } = plan.resolved[i];
         if (!accountId) {
+          dropped += 1;
+          return;
+        }
+        if (t.type === 'transfer' && !toAccountId) {
           dropped += 1;
           return;
         }
@@ -294,6 +299,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           occurredAt: t.occurredAt,
           categoryId,
           accountId,
+          toAccountId,
           note: t.note,
           sourceId: t.sourceId,
           createdAt: now,

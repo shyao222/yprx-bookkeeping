@@ -16,6 +16,7 @@ export type ImportField =
   | 'category'
   | 'subcategory'
   | 'account'
+  | 'toAccount'
   | 'note'
   | 'counterparty'
   | 'sourceId'
@@ -30,6 +31,7 @@ export const FIELD_DEFS: { key: ImportField; label: string; required?: boolean }
   { key: 'category', label: '分类' },
   { key: 'subcategory', label: '二级分类' },
   { key: 'account', label: '账户' },
+  { key: 'toAccount', label: '转入账户' },
   { key: 'note', label: '备注' },
   { key: 'counterparty', label: '对方/商户' },
   { key: 'sourceId', label: '单号' },
@@ -43,7 +45,8 @@ const ALIASES: Record<ImportField, string[]> = {
   amount: ['金额', '金额(元)', '收支金额(元)', '收支金额', '交易金额', '发生金额', '付款金额'],
   category: ['分类', '交易分类', '类别', '一级分类', '账单分类'],
   subcategory: ['二级分类', '子分类', '小类'],
-  account: ['账户', '账户1', '支付方式', '收/付款方式', '付款方式', '账户名称', '银行卡'],
+  account: ['账户', '账户1', '支付方式', '收/付款方式', '付款方式', '账户名称', '银行卡', '转出账户'],
+  toAccount: ['账户2', '转入账户', '收款账户', '对方账户', '入账账户', '到账账户'],
   note: ['备注', '商品', '商品说明', '说明', '摘要', '交易说明'],
   counterparty: ['交易对方', '对方', '商户', '商家', '交易对象'],
   sourceId: ['交易单号', '交易订单号', '订单号', '商户单号', '交易号', '流水号', '交易流水号'],
@@ -229,7 +232,7 @@ function directionOf(text: string): Direction {
 /* ---------- 映射到 App 数据 ---------- */
 
 export type DraftTxn = {
-  type: 'expense' | 'income';
+  type: 'expense' | 'income' | 'transfer';
   amount: number;
   occurredAt: string;
   /** 已匹配到的分类 id；需要新建时留空 */
@@ -240,6 +243,10 @@ export type DraftTxn = {
   accountId: string;
   /** 账单里的账户名，导入时按需自动创建 */
   accountName?: string;
+  /** 转账：已匹配到的转入账户 id */
+  toAccountId?: string;
+  /** 转账：需要新建的转入账户名 */
+  toAccountName?: string;
   note: string;
   sourceId?: string;
 };
@@ -255,6 +262,8 @@ export type BuildResult = {
   newCategories: string[];
   /** 账单里出现、本地没有，导入时会自动创建的账户名 */
   newAccounts: string[];
+  /** 可导入的转账笔数 */
+  transfers: number;
 };
 
 export type BuildOptions = {
@@ -292,18 +301,21 @@ function accountIndex(data: AppData): Map<string, string> {
   return map;
 }
 
-/** 去重键：有单号用单号，否则用「时间到分钟 + 类型 + 金额 + 账户 + 备注」 */
+/** 去重键：有单号用单号，否则用「时间到分钟 + 类型 + 金额 + 账户（+ 转入账户）+ 备注」 */
 export function txnKey(t: {
   sourceId?: string;
   occurredAt: string;
   type: string;
   amount: number;
   accountId: string;
+  toAccountId?: string;
   note: string;
 }): string {
   if (t.sourceId) return `id:${t.sourceId}`;
   const note = t.note.replace(/\s+/g, '').slice(0, 40);
-  return `h:${t.occurredAt.slice(0, 16)}|${t.type}|${t.amount}|${t.accountId}|${note}`;
+  return `h:${t.occurredAt.slice(0, 16)}|${t.type}|${t.amount}|${t.accountId}|${
+    t.toAccountId ?? ''
+  }|${note}`;
 }
 
 function existingKeys(txns: Txn[]): Set<string> {
@@ -316,6 +328,7 @@ function existingKeys(txns: Txn[]): Set<string> {
         type: t.type,
         amount: t.amount,
         accountId: t.accountId,
+        toAccountId: t.toAccountId,
         note: t.note,
       }),
     );
@@ -338,6 +351,7 @@ export function buildDrafts(
   const newCategories: string[] = [];
   const newAccounts: string[] = [];
   let duplicates = 0;
+  let transfers = 0;
 
   const start = headerIndex >= 0 ? headerIndex + 1 : 0;
   const total = Math.max(0, rows.length - start);
@@ -347,7 +361,7 @@ export function buildDrafts(
       row: start + 1,
       reason: mapping.date === undefined ? '未选择日期列' : '未选择金额列',
     });
-    return { total, drafts, duplicates, issues, newCategories, newAccounts };
+    return { total, drafts, duplicates, issues, newCategories, newAccounts, transfers };
   }
 
   const cell = (row: Row, field: ImportField): string => {
@@ -386,12 +400,69 @@ export function buildDrafts(
     }
 
     const dir = directionOf(cell(row, 'type'));
-    if (dir === 'transfer' || dir === 'neutral') {
-      issues.push({ row: line, reason: dir === 'transfer' ? '转账记录请手动补记' : '不计收支' });
+    if (dir === 'neutral') {
+      issues.push({ row: line, reason: '不计收支' });
       continue;
     }
-    const type = dir ?? (signedAmount < 0 ? 'expense' : 'income');
+    const type: DraftTxn['type'] =
+      dir === 'transfer' ? 'transfer' : dir ?? (signedAmount < 0 ? 'expense' : 'income');
     const amount = Math.abs(signedAmount);
+    const note = cell(row, 'note') || cell(row, 'counterparty');
+    const sourceId = cell(row, 'sourceId') || undefined;
+
+    // 转账：需要「转出账户 → 转入账户」两个账户（iCost 的账户1 / 账户2）
+    if (type === 'transfer') {
+      const fromText = cell(row, 'account');
+      const toText = cell(row, 'toAccount');
+      if (!toText) {
+        issues.push({
+          row: line,
+          reason: '转账缺少转入账户（没有「账户2 / 转入账户」列），请手动补记',
+        });
+        continue;
+      }
+      if (!fromText) {
+        issues.push({ row: line, reason: '转账缺少转出账户，请手动补记' });
+        continue;
+      }
+      const fromId = accs.get(fromText) ?? '';
+      const toId = accs.get(toText) ?? '';
+      if (fromId && toId && fromId === toId) {
+        issues.push({ row: line, reason: '转出和转入是同一个账户' });
+        continue;
+      }
+      const fromName = fromId ? undefined : fromText;
+      const toName = toId ? undefined : toText;
+      if (fromName && !newAccounts.includes(fromName)) newAccounts.push(fromName);
+      if (toName && !newAccounts.includes(toName)) newAccounts.push(toName);
+      const key = txnKey({
+        sourceId,
+        occurredAt,
+        type,
+        amount,
+        accountId: fromId || `new:${fromName}`,
+        toAccountId: toId || `new:${toName}`,
+        note,
+      });
+      if (keys.has(key)) {
+        duplicates += 1;
+        continue;
+      }
+      keys.add(key);
+      drafts.push({
+        type,
+        amount,
+        occurredAt,
+        accountId: fromId,
+        accountName: fromName,
+        toAccountId: toId,
+        toAccountName: toName,
+        note,
+        sourceId,
+      });
+      transfers += 1;
+      continue;
+    }
 
     const categoryText = [cell(row, 'category'), cell(row, 'subcategory')]
       .filter(Boolean)
@@ -423,8 +494,6 @@ export function buildDrafts(
       continue;
     }
 
-    const note = cell(row, 'note') || cell(row, 'counterparty');
-    const sourceId = cell(row, 'sourceId') || undefined;
     const key = txnKey({
       sourceId,
       occurredAt,
@@ -451,5 +520,5 @@ export function buildDrafts(
     });
   }
 
-  return { total, drafts, duplicates, issues, newCategories, newAccounts };
+  return { total, drafts, duplicates, issues, newCategories, newAccounts, transfers };
 }

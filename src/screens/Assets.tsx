@@ -10,7 +10,18 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Divider, Header, RoundIcon, Screen, SettingsButton, useTheme } from '../ui';
+import { BANKS, bankById } from '../banks';
+import {
+  BankBadge,
+  Button,
+  Card,
+  Divider,
+  Header,
+  RoundIcon,
+  Screen,
+  SettingsButton,
+  useTheme,
+} from '../ui';
 import { useStore } from '../store';
 import { Account } from '../types';
 import { balances, centsToText, money, parseAmount } from '../utils';
@@ -74,10 +85,16 @@ export function AssetsScreen({ onOpenSettings }: { onOpenSettings: () => void })
                     opacity: pressed ? 0.6 : 1,
                   })}
                 >
-                  <RoundIcon name={accountIcon(a.type)} color={t.primary} size={36} iconSize={18} />
+                  {bankById(a.bank) ? (
+                    <BankBadge bank={bankById(a.bank)!} size={36} />
+                  ) : (
+                    <RoundIcon name={accountIcon(a.type)} color={t.primary} size={36} iconSize={18} />
+                  )}
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={{ fontSize: 15, color: t.text }}>{a.name}</Text>
-                    <Text style={{ fontSize: 11, color: t.sub, marginTop: 1 }}>{accountTypeLabel(a.type)}</Text>
+                    <Text style={{ fontSize: 11, color: t.sub, marginTop: 1 }}>
+                      {accountSubtitle(a)}
+                    </Text>
                   </View>
                   <Text
                     style={{
@@ -115,7 +132,11 @@ export function AssetsScreen({ onOpenSettings }: { onOpenSettings: () => void })
                       opacity: 0.6,
                     }}
                   >
-                    <RoundIcon name={accountIcon(a.type)} color={t.sub} size={36} iconSize={18} />
+                    {bankById(a.bank) ? (
+                      <BankBadge bank={bankById(a.bank)!} size={36} />
+                    ) : (
+                      <RoundIcon name={accountIcon(a.type)} color={t.sub} size={36} iconSize={18} />
+                    )}
                     <Text style={{ flex: 1, marginLeft: 12, fontSize: 15, color: t.text }}>{a.name}</Text>
                     <Pressable onPress={() => updateAccount(a.id, { hidden: false })} hitSlop={8}>
                       <Text style={{ fontSize: 13, color: t.primary }}>恢复</Text>
@@ -167,7 +188,7 @@ function AccountEditor({
   visible: boolean;
   account: Account | null;
   onClose: () => void;
-  onSave: (p: { name: string; type: Account['type']; initialBalance: number }) => void;
+  onSave: (p: { name: string; type: Account['type']; initialBalance: number; bank?: string }) => void;
   onDelete: () => void;
 }) {
   const t = useTheme();
@@ -175,12 +196,16 @@ function AccountEditor({
   const [name, setName] = useState('');
   const [type, setType] = useState<Account['type']>('cash');
   const [initial, setInitial] = useState('0.00');
+  const [bank, setBank] = useState<string | undefined>();
+
+  const isCard = type === 'debit' || type === 'credit';
 
   useEffect(() => {
     if (!visible) return;
     setName(account?.name ?? '');
     setType(account?.type ?? 'cash');
     setInitial(centsToText(account?.initialBalance ?? 0));
+    setBank(account?.bank);
   }, [visible, account?.id]);
 
   return (
@@ -211,7 +236,15 @@ function AccountEditor({
               {account ? '编辑账户' : '新建账户'}
             </Text>
             <Pressable
-              onPress={() => name.trim() && onSave({ name: name.trim(), type, initialBalance: parseAmount(initial) })}
+              onPress={() =>
+                name.trim() &&
+                onSave({
+                  name: name.trim(),
+                  type,
+                  initialBalance: parseAmount(initial),
+                  bank: isCard ? bank : undefined,
+                })
+              }
               hitSlop={10}
               disabled={!name.trim()}
             >
@@ -262,6 +295,49 @@ function AccountEditor({
                 </Pressable>
               ))}
             </View>
+            {isCard ? (
+              <View>
+                <Text style={{ fontSize: 12, color: t.sub, marginBottom: 6 }}>银行</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10, paddingRight: 8 }}
+                >
+                  {BANKS.map((b) => {
+                    const active = b.id === bank;
+                    return (
+                      <Pressable
+                        key={b.id}
+                        onPress={() => setBank(b.id)}
+                        style={{ alignItems: 'center', width: 56 }}
+                      >
+                        <View
+                          style={{
+                            padding: 2,
+                            borderRadius: 12,
+                            borderWidth: 2,
+                            borderColor: active ? b.color : 'transparent',
+                            opacity: active || !bank ? 1 : 0.55,
+                          }}
+                        >
+                          <BankBadge bank={b} size={36} />
+                        </View>
+                        <Text
+                          style={{
+                            fontSize: 9,
+                            marginTop: 4,
+                            color: active ? t.text : t.sub,
+                          }}
+                          numberOfLines={1}
+                        >
+                          {b.name.replace('银行', '')}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
             <View>
               <Text style={{ fontSize: 12, color: t.sub, marginBottom: 6 }}>初始余额</Text>
               <TextInput
@@ -297,6 +373,12 @@ function AccountEditor({
       </View>
     </Modal>
   );
+}
+
+function accountSubtitle(a: Account): string {
+  const bank = bankById(a.bank);
+  const label = accountTypeLabel(a.type);
+  return bank ? `${bank.name} · ${label}` : label;
 }
 
 function accountIcon(type: Account['type']): keyof typeof Ionicons.glyphMap {

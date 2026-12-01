@@ -8,25 +8,27 @@
 - 图标：`design/yprx-icon-wash` 导出到 `assets/`（自适应图标前景 + `#1C1E24` 底色）
 - 图表：`react-native-svg` 手写环形图 + View 柱状图
 - 组件图标：`@expo/vector-icons`（Ionicons）
-- 导航：不用路由库，`App.tsx` 里用 state 切 Tab / 子页面
+- 磨砂：`expo-blur`（Android 用 `blurMethod="dimezisBlurViewSdk31Plus"` + `BlurTargetView`）
+- 导航：不用路由库，`App.tsx` 里用 state 切 Tab；子页面是栈（`SubKey[]`），返回键逐级退
 
 ## 目录
 
 ```
-App.tsx              底部导航（账本 / 资产 / 统计 + 圆形新增）、记账弹层、撤销提示
+App.tsx              底部磨砂导航（账本 / 资产 / 统计 + 圆形新增）、子页面返回栈、记账弹层
 index.ts             registerRootComponent
 src/types.ts         数据模型（Account / Category / Txn / Settings / ImportBatch）
+src/banks.ts         银行列表（全名 / 简称 / 品牌色），卡片账户用
 src/seed.ts          默认分类、账户、子分类图标、配色
 src/utils.ts         金额（分）、日期、分类层级、统计、CSV
 src/store.tsx        全局状态、持久化、迁移、每日快照、导入批次
-src/import/csv.ts    CSV 解析、表头识别、字段映射、去重（纯函数，可单测）
+src/import/csv.ts    CSV 解析、表头识别、字段映射、转账、去重（纯函数，可单测）
 src/import/entities.ts 导入时按名字补全账户 / 分类（纯函数，可单测）
-src/ui.tsx           主题 Context + Card/Segmented/TxnRow/SettingsButton 等
+src/ui.tsx           主题 Context + Card/Segmented/TxnRow/BankBadge/SettingsButton 等
 src/EntrySheet.tsx   记一笔 / 编辑 / 转账
 src/screens/         Ledger / Stats / Assets / Settings / Manage / Import
 scripts/shot.ps1     重启 App + 截图
 scripts/logs.ps1     崩溃与 JS 错误
-scripts/test-import.ts  CSV 导入解析、去重、自动建账户/分类测试
+scripts/test-import.ts  CSV 导入解析、去重、自动建账户/分类、转账测试
 .github/workflows/   推送自动构建 APK
 ```
 
@@ -71,16 +73,18 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 删除父分类会连同子分类一起删除/归档。
 - 金额一律整数「分」，禁止浮点元。
 - 时间一律 ISO 字符串，展示时再格式化。
+- 账户 `bank` 存 `banks.ts` 的 id，只有储蓄卡 / 信用卡会设置；数据版本 `version: 5`。
 - 数据结构变更必须：改 `types.ts` 的 `version`、在 `store.tsx` 的 `migrate()` 里加一档迁移。
 
 ## 账单导入约定
 
-- 账单里写了名字、本地没有的账户 / 分类：导入时按名字自动创建（`src/import/entities.ts` 的 `planEntities`），不再兜底到默认账户 / 分类。
+- 账单里写了名字、本地没有的账户 / 分类：导入时按名字自动创建（`src/import/entities.ts` 的 `planEntities`），不再兜底到默认账户 / 分类；能认出银行的账户会自动带上 `bank`。
 - 「缺省设置」里的默认账户 / 分类只对「整列没写值」的行生效。
 - 新建分类优先沿用预置分类的图标和颜色；`父·子` 形式会挂到同名父分类下，父 / 子已存在则复用，只补缺的那一层。
 - 同名的归档分类会被重新启用（`archived: false`），不会建出重名分类。
 - 导入批次会记录新建的账户 / 分类 id；撤销导入时，只删掉这批新建且已没有账单引用的那些。
 - 去重键里，待新建的账户用 `new:账户名` 参与计算，避免同名同金额的两条被误判重复。
+- 转账：类型列是「转账」且映射到「账户2 / 转入账户」时，导入成真正的转账（`accountId → toAccountId`）；没有转入账户列的账单仍按手动补记跳过，并在跳过原因里说明。
 
 ## 约定
 
@@ -88,6 +92,8 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 新增页面用 `Screen` + `Header`，不要自己处理安全区。
 - 列表项点击用 `TxnRow`，不要重复写样式。
 - 底部导航是三段胶囊 + 右侧圆形新增（`App.tsx` 的 `TabBar`），不再有「我的」Tab；设置入口是各页右上角的 `SettingsButton`。
+- 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。
+- 子页面（设置 / 分类管理 / 导入）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App。
 - 内容区底部留白至少 150，避免被悬浮导航挡住。
 
 ## 已知限制
@@ -97,5 +103,5 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 只支持 CNY 显示，多币种是 P1。
 - 未接后端，换机靠导出/导入 JSON。
 - 账单导入只支持 UTF-8 的 CSV：微信导出的 xlsx、支付宝 GBK 编码的 CSV 需要先转成 UTF-8 CSV。
-- CSV 里的转账行会被跳过（格式里只有一个账户列），需要手动补记。
+- 只有带「账户2 / 转入账户」列的账单才能自动导成转账；微信 / 支付宝那种单账户账单里的转账仍需手动补记。
 - 本地打包需装 NDK（RN 0.88 默认 28.2，本机是 30.0.16248370，已在 `android/build.gradle` 里指定）；CI 装的是 workflow 里列的版本。

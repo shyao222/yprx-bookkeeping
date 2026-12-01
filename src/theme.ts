@@ -12,6 +12,12 @@ export type Theme = {
   danger: string;
   overlay: string;
   onPrimary: string;
+  /** 是否是深色主题（磨砂的 tint 要用） */
+  isDark: boolean;
+  /** 悬浮导航的半透明底色（配 expo-blur 用） */
+  glass: string;
+  /** 磨砂玻璃的边缘高光 */
+  glassBorder: string;
 };
 
 export const light: Theme = {
@@ -28,6 +34,9 @@ export const light: Theme = {
   danger: '#E8504A',
   overlay: 'rgba(0,0,0,0.35)',
   onPrimary: '#FFFFFF',
+  isDark: false,
+  glass: 'rgba(255,255,255,0.55)',
+  glassBorder: 'rgba(255,255,255,0.85)',
 };
 
 export const dark: Theme = {
@@ -44,6 +53,9 @@ export const dark: Theme = {
   danger: '#FF6B63',
   overlay: 'rgba(0,0,0,0.6)',
   onPrimary: '#0C0D10',
+  isDark: true,
+  glass: 'rgba(20,22,27,0.55)',
+  glassBorder: 'rgba(255,255,255,0.12)',
 };
 
 export const radius = { sm: 10, md: 14, lg: 20, pill: 999 };

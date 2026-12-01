@@ -1,5 +1,6 @@
 // 这里用带扩展名的相对导入：scripts/test-import.ts 由 node 直接跑，
 // node 的 ESM 解析不会像 Metro 那样自动补 .ts。
+import { bankMatch } from '../banks.ts';
 import { COLOR_CHOICES, childIcon, newId, seedCategoryMeta } from '../seed.ts';
 import type { Account, AccountType, AppData, Category } from '../types';
 import type { DraftTxn } from './csv';
@@ -42,7 +43,7 @@ export type EntityPlan = {
   /** 被重新启用（取消归档）的分类 */
   revived: Category[];
   /** 与传入的草稿一一对应的最终 id */
-  resolved: { accountId: string; categoryId?: string }[];
+  resolved: { accountId: string; categoryId?: string; toAccountId?: string }[];
 };
 
 export function planEntities(data: AppData, drafts: DraftTxn[]): EntityPlan {
@@ -146,6 +147,7 @@ export function planEntities(data: AppData, drafts: DraftTxn[]): EntityPlan {
     const key = norm(name);
     let acc = accountIndex.get(key);
     if (!acc) {
+      const bank = bankMatch(name);
       acc = {
         id: newId('acc'),
         name,
@@ -153,6 +155,7 @@ export function planEntities(data: AppData, drafts: DraftTxn[]): EntityPlan {
         initialBalance: 0,
         hidden: false,
         sort: accounts.length,
+        ...(bank ? { bank: bank.id } : {}),
       };
       accounts.push(acc);
       newAccounts.push(acc);
@@ -164,9 +167,16 @@ export function planEntities(data: AppData, drafts: DraftTxn[]): EntityPlan {
   const resolved = drafts.map((draft) => {
     const accountId =
       draft.accountId || (draft.accountName ? accountIdOf(draft.accountName) : '');
+    if (draft.type === 'transfer') {
+      const toAccountId =
+        draft.toAccountId ||
+        (draft.toAccountName ? accountIdOf(draft.toAccountName) : undefined);
+      return { accountId, toAccountId };
+    }
+    const kind: Category['type'] = draft.type === 'income' ? 'income' : 'expense';
     const categoryId =
       draft.categoryId ??
-      (draft.categoryName ? categoryIdOf(draft.categoryName, draft.type) : undefined);
+      (draft.categoryName ? categoryIdOf(draft.categoryName, kind) : undefined);
     return { accountId, categoryId };
   });
 

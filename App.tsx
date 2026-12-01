@@ -1,7 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView, BlurTargetView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View, useColorScheme } from 'react-native';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Pressable,
+  Text,
+  View,
+  useColorScheme,
+} from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EntrySheet } from './src/EntrySheet';
 import { AssetsScreen } from './src/screens/Assets';
@@ -16,6 +24,7 @@ import { Txn } from './src/types';
 import { ThemeProvider, useTheme } from './src/ui';
 
 type TabKey = 'ledger' | 'assets' | 'stats';
+type SubKey = 'settings' | 'categories' | 'import';
 
 const TABS: {
   key: TabKey;
@@ -62,11 +71,13 @@ function Root() {
   const insets = useSafeAreaInsets();
   const { restoreTxn } = useStore();
   const [tab, setTab] = useState<TabKey>('ledger');
-  const [sub, setSub] = useState<null | 'categories' | 'import' | 'settings'>(null);
+  // 子页面用栈保存：设置 → 分类管理，返回时回到上一级而不是直接回 Tab
+  const [subs, setSubs] = useState<SubKey[]>([]);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryTxn, setEntryTxn] = useState<Txn | null>(null);
   const [deleted, setDeleted] = useState<Txn | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const targetRef = useRef<React.ComponentRef<typeof View>>(null);
 
   useEffect(
     () => () => {
@@ -74,6 +85,26 @@ function Root() {
     },
     [],
   );
+
+  // 系统返回键 / 全面屏左滑：先关弹层，再退一级子页面，都没有才让系统退出 App
+  useEffect(() => {
+    const onBack = () => {
+      if (entryOpen) {
+        setEntryOpen(false);
+        return true;
+      }
+      if (subs.length > 0) {
+        setSubs((s) => s.slice(0, -1));
+        return true;
+      }
+      return false;
+    };
+    const handle = BackHandler.addEventListener('hardwareBackPress', onBack);
+    return () => handle.remove();
+  }, [entryOpen, subs.length]);
+
+  const pushSub = (key: SubKey) => setSubs((s) => [...s, key]);
+  const popSub = () => setSubs((s) => s.slice(0, -1));
 
   const openEntry = (txn?: Txn) => {
     setEntryTxn(txn ?? null);
@@ -86,29 +117,39 @@ function Root() {
     timer.current = setTimeout(() => setDeleted(null), 5000);
   };
 
-  if (sub === 'categories') return <CategoriesScreen onBack={() => setSub(null)} />;
-  if (sub === 'import') return <ImportScreen onBack={() => setSub(null)} />;
+  const sub = subs[subs.length - 1];
+  if (sub === 'categories') return <CategoriesScreen onBack={popSub} />;
+  if (sub === 'import') return <ImportScreen onBack={popSub} />;
   if (sub === 'settings') {
     return (
       <SettingsScreen
-        onBack={() => setSub(null)}
-        onOpenCategories={() => setSub('categories')}
-        onOpenImport={() => setSub('import')}
+        onBack={popSub}
+        onOpenCategories={() => pushSub('categories')}
+        onOpenImport={() => pushSub('import')}
       />
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {tab === 'ledger' ? (
-        <LedgerScreen onOpenEntry={openEntry} onOpenSettings={() => setSub('settings')} />
-      ) : tab === 'assets' ? (
-        <AssetsScreen onOpenSettings={() => setSub('settings')} />
-      ) : (
-        <StatsScreen onOpenSettings={() => setSub('settings')} />
-      )}
+      {/* 磨砂要模糊的内容：三个 Tab 的页面 */}
+      <BlurTargetView ref={targetRef} style={{ flex: 1 }}>
+        {tab === 'ledger' ? (
+          <LedgerScreen onOpenEntry={openEntry} onOpenSettings={() => pushSub('settings')} />
+        ) : tab === 'assets' ? (
+          <AssetsScreen onOpenSettings={() => pushSub('settings')} />
+        ) : (
+          <StatsScreen onOpenSettings={() => pushSub('settings')} />
+        )}
+      </BlurTargetView>
 
-      <TabBar tab={tab} onChange={setTab} onAdd={() => openEntry()} />
+      <TabBar
+        tab={tab}
+        onChange={setTab}
+        onAdd={() => openEntry()}
+        targetRef={targetRef}
+        isDark={t.isDark}
+      />
 
       {deleted ? (
         <View
@@ -150,19 +191,29 @@ function Root() {
 
 /**
  * 底部导航：左侧圆角长条里放三个 Tab，右侧一个圆形「新增记账」按钮。
- * 参考 iCost：选中项是条内的浅色胶囊 + 主色图标/文字。
+ * 材质是 HyperOS 那种清透磨砂：expo-blur 的真实背景模糊 + 半透明底 + 边缘高光。
  */
 function TabBar({
   tab,
   onChange,
   onAdd,
+  targetRef,
+  isDark,
 }: {
   tab: TabKey;
   onChange: (t: TabKey) => void;
   onAdd: () => void;
+  targetRef: React.RefObject<React.ComponentRef<typeof View> | null>;
+  isDark: boolean;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const blur = {
+    intensity: isDark ? 60 : 55,
+    tint: (isDark ? 'dark' : 'light') as 'dark' | 'light',
+    blurMethod: 'dimezisBlurViewSdk31Plus' as const,
+    blurTarget: targetRef,
+  };
   return (
     <View
       style={{
@@ -175,7 +226,8 @@ function TabBar({
         gap: 10,
       }}
     >
-      <View
+      <BlurView
+        {...blur}
         style={{
           flex: 1,
           height: 62,
@@ -183,12 +235,15 @@ function TabBar({
           alignItems: 'center',
           padding: 6,
           borderRadius: 31,
-          backgroundColor: t.card,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: t.glassBorder,
+          backgroundColor: t.glass,
           shadowColor: '#000',
-          shadowOpacity: 0.08,
-          shadowRadius: 16,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: 8,
+          shadowOpacity: 0.12,
+          shadowRadius: 20,
+          shadowOffset: { width: 0, height: 8 },
+          elevation: 10,
         }}
       >
         {TABS.map((item) => {
@@ -204,7 +259,7 @@ function TabBar({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 1,
-                backgroundColor: active ? t.card2 : 'transparent',
+                backgroundColor: active ? `${t.primary}1F` : 'transparent',
               }}
             >
               <Ionicons
@@ -224,28 +279,34 @@ function TabBar({
             </Pressable>
           );
         })}
-      </View>
+      </BlurView>
 
       <Pressable
         onPress={onAdd}
         accessibilityRole="button"
         accessibilityLabel="记一笔"
-        style={({ pressed }) => ({
-          width: 62,
-          height: 62,
-          borderRadius: 31,
-          backgroundColor: t.card,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: pressed ? 0.75 : 1,
-          shadowColor: '#000',
-          shadowOpacity: 0.08,
-          shadowRadius: 16,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: 8,
-        })}
+        style={({ pressed }) => ({ width: 62, height: 62, opacity: pressed ? 0.75 : 1 })}
       >
-        <Ionicons name="add" size={30} color={t.text} />
+        <BlurView
+          {...blur}
+          style={{
+            flex: 1,
+            borderRadius: 31,
+            overflow: 'hidden',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: t.glassBorder,
+            backgroundColor: t.glass,
+            shadowColor: '#000',
+            shadowOpacity: 0.12,
+            shadowRadius: 20,
+            shadowOffset: { width: 0, height: 8 },
+            elevation: 10,
+          }}
+        >
+          <Ionicons name="add" size={30} color={t.text} />
+        </BlurView>
       </Pressable>
     </View>
   );

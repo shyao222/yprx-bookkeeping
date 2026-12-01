@@ -14,7 +14,7 @@ function dataWith(txns: AppData['txns'] = []): AppData {
     { id: 'a_alipay', name: '支付宝', type: 'alipay' as const, initialBalance: 0, hidden: false, sort: 1 },
     { id: 'a_cash', name: '现金', type: 'cash' as const, initialBalance: 0, hidden: false, sort: 2 },
   ];
-  return { version: 4, settings: { theme: 'system', currency: 'CNY' }, categories: cats, accounts, txns, imports: [] };
+  return { version: 5, settings: { theme: 'system', currency: 'CNY' }, categories: cats, accounts, txns, imports: [] };
 }
 
 let failed = 0;
@@ -44,7 +44,11 @@ function check(name: string, ok: boolean, extra?: unknown) {
   check('own/header', hi === 0, hi);
   check('own/source', detectSource(headers) === '本 App 导出', detectSource(headers));
   check('own/drafts', res.drafts.length === 3, res.drafts.length);
-  check('own/transfer-skipped', res.issues.some((i) => i.reason.includes('转账')), res.issues);
+  check(
+    'own/transfer-needs-to-account',
+    res.issues.some((i) => i.reason.includes('转入账户')),
+    res.issues,
+  );
   check('own/note-comma', res.drafts.some((d) => d.note === '带,逗号的备注'), res.drafts);
   check('own/expense-account', res.drafts[0]?.accountId === 'a_wechat', res.drafts[0]);
   check('own/cat-label', res.drafts[0]?.categoryId === 'c1a', res.drafts[0]);
@@ -275,6 +279,61 @@ function check(name: string, ok: boolean, extra?: unknown) {
   );
   check('revive/no-new', plan.categories.length === 0, plan.categories);
   check('revive/flag', plan.revived.every((c) => !c.archived), plan.revived);
+}
+
+/* 12. 转账：账户1 → 账户2（iCost 格式） */
+{
+  const text = [
+    '日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,货币',
+    '2025/10/02 20:42:00,转账,30,转账,,交通银行0707,微信零钱,转账备注,CNY',
+    '2025/10/03 10:00:00,转账,12,转账,,现金,微信,已有账户,CNY',
+  ].join('\n');
+  const rows = parseCSV(text);
+  const hi = findHeader(rows);
+  const headers = headerLabels(rows, hi);
+  const map = detectMapping(headers);
+  check('transfer/mapping', map.account === 5 && map.toAccount === 6, map);
+
+  const res = buildDrafts(rows, hi, map, { data: dataWith(), defaultAccountId: 'a_cash' });
+  check('transfer/drafts', res.drafts.length === 2 && res.transfers === 2, res);
+  check(
+    'transfer/from',
+    res.drafts[0].type === 'transfer' &&
+      res.drafts[0].accountId === '' &&
+      res.drafts[0].accountName === '交通银行0707',
+    res.drafts[0],
+  );
+  check('transfer/to-new', res.drafts[0].toAccountName === '微信零钱', res.drafts[0]);
+  check(
+    'transfer/no-category',
+    res.drafts[0].categoryId === undefined && res.drafts[0].categoryName === undefined,
+    res.drafts[0],
+  );
+  check(
+    'transfer/existing-accounts',
+    res.drafts[1].accountId === 'a_cash' && res.drafts[1].toAccountId === 'a_wechat',
+    res.drafts[1],
+  );
+  check(
+    'transfer/new-accounts',
+    res.newAccounts.includes('交通银行0707') && res.newAccounts.includes('微信零钱'),
+    res.newAccounts,
+  );
+
+  const plan = planEntities(dataWith(), res.drafts);
+  check('transfer/plan-accounts', plan.accounts.length === 2, plan.accounts);
+  check(
+    'transfer/plan-resolved',
+    !!plan.resolved[0].accountId &&
+      !!plan.resolved[0].toAccountId &&
+      plan.resolved[0].categoryId === undefined,
+    plan.resolved,
+  );
+  check(
+    'transfer/bank',
+    plan.accounts.find((a) => a.name === '交通银行0707')?.bank === 'bocom',
+    plan.accounts,
+  );
 }
 
 if (failed) {

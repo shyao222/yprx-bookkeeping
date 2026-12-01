@@ -25,8 +25,9 @@ import {
   parseCSV,
 } from '../import/csv';
 import { useStore } from '../store';
+import { planEntities } from '../import/entities';
 import { ImportBatch } from '../types';
-import { Button, Card, Divider, Header, Screen, SheetRow, useTheme } from '../ui';
+import { Button, Card, Divider, Header, Screen, Segmented, SheetRow, useTheme } from '../ui';
 import { accountName, categoryLabel, money, timeOf } from '../utils';
 
 const PREVIEW_COUNT = 15;
@@ -34,8 +35,11 @@ const PREVIEW_COUNT = 15;
 export function ImportScreen({ onBack }: { onBack: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { data, importTxns, undoImport } = useStore();
+  const { data, importTxns, undoImport, replaceData } = useStore();
 
+  /** bill = 按笔追加 CSV；json = 用完整备份覆盖恢复 */
+  const [mode, setMode] = useState<'bill' | 'json'>('bill');
+  const [jsonText, setJsonText] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [fileName, setFileName] = useState<string | undefined>();
   const [source, setSource] = useState('');
@@ -66,6 +70,12 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
   const garbled = useMemo(
     () => (rows ? rows.slice(0, 10).some((r) => r.join('').includes('\uFFFD')) : false),
     [rows],
+  );
+
+  // 预览真正会新建的账户 / 分类（父分类 + 子分类都算），和导入时保持一致
+  const planned = useMemo(
+    () => (result ? planEntities(data, result.drafts) : null),
+    [result, data],
   );
 
   const leafCategories = useMemo(
@@ -167,17 +177,19 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
   const doImport = () => {
     if (!result || result.drafts.length === 0) return;
     const skipped = result.duplicates + result.issues.length;
+    const willCats = planned?.categories.length ?? 0;
+    const willAccs = planned?.accounts.length ?? 0;
     const created = [
-      result.newCategories.length ? `新建 ${result.newCategories.length} 个分类` : '',
-      result.newAccounts.length ? `新建 ${result.newAccounts.length} 个账户` : '',
+      willCats ? `新建 ${willCats} 个分类` : '',
+      willAccs ? `新建 ${willAccs} 个账户` : '',
     ]
       .filter(Boolean)
       .join('、');
     Alert.alert(
       '导入账单',
-      `将导入 ${result.drafts.length} 笔${created ? `，并自动${created}` : ''}${
-        skipped ? `，跳过 ${skipped} 条` : ''
-      }。`,
+      `将导入 ${result.drafts.length} 笔${
+        result.transfers ? `（含 ${result.transfers} 笔转账）` : ''
+      }${created ? `，并自动${created}` : ''}${skipped ? `，跳过 ${skipped} 条` : ''}。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -206,20 +218,109 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
     );
   };
 
+  const doJsonImport = () => {
+    try {
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || !Array.isArray(parsed.txns)) throw new Error('格式不对');
+      replaceData(parsed);
+      setJsonText('');
+      Alert.alert('恢复成功', `已恢复 ${parsed.txns.length} 笔账单`);
+    } catch (e) {
+      Alert.alert('恢复失败', '请确认粘贴的是本 App「导出 → JSON」得到的完整内容');
+    }
+  };
+
   const pickLabel = pickField
     ? FIELD_DEFS.find((f) => f.key === pickField)?.label ?? ''
     : '';
 
+  const header = (
+    <Header
+      title="导入"
+      left={
+        <Pressable onPress={onBack} hitSlop={12}>
+          <Ionicons name="chevron-back" size={24} color={t.text} />
+        </Pressable>
+      }
+    />
+  );
+
+  const modeSwitch = (
+    <View style={{ paddingHorizontal: 16, marginTop: 2, marginBottom: 10 }}>
+      <Segmented
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: 'bill', label: '账单 CSV' },
+          { value: 'json', label: '备份 JSON' },
+        ]}
+      />
+    </View>
+  );
+
+  if (mode === 'json') {
+    return (
+      <Screen>
+        {header}
+        {modeSwitch}
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+          <View style={{ paddingHorizontal: 16 }}>
+            <Card>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: t.text }}>
+                用 JSON 备份恢复
+              </Text>
+              <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 8 }}>
+                粘贴之前「导出 → JSON」得到的完整内容。它会用备份里的分类、账户、账单和设置
+                整体覆盖当前数据，适合换机或误操作后恢复。
+              </Text>
+              <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 6 }}>
+                和「账单 CSV」的区别：CSV 是按笔追加账单，不会动现有分类和账户；JSON
+                是整份数据覆盖。
+              </Text>
+              <TextInput
+                value={jsonText}
+                onChangeText={setJsonText}
+                multiline
+                textAlignVertical="top"
+                placeholder='{"version":5,"txns":[...]}'
+                placeholderTextColor={t.sub}
+                style={{
+                  height: 220,
+                  backgroundColor: t.card2,
+                  borderRadius: 12,
+                  padding: 10,
+                  marginTop: 12,
+                  color: t.text,
+                  fontSize: 12,
+                }}
+              />
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                <Button
+                  title="清空"
+                  kind="ghost"
+                  style={{ flex: 1 }}
+                  disabled={!jsonText}
+                  onPress={() => setJsonText('')}
+                />
+                <Button
+                  title="恢复并覆盖"
+                  icon="cloud-upload-outline"
+                  style={{ flex: 1 }}
+                  disabled={!jsonText.trim()}
+                  onPress={doJsonImport}
+                />
+              </View>
+            </Card>
+          </View>
+        </ScrollView>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
-      <Header
-        title="导入账单"
-        left={
-          <Pressable onPress={onBack} hitSlop={12}>
-            <Ionicons name="chevron-back" size={24} color={t.text} />
-          </Pressable>
-        }
-      />
+      {header}
+      {modeSwitch}
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
         {rows === null ? (
           <>
@@ -236,7 +337,8 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                   文件需为 UTF-8 编码。支付宝的 GBK 编码 CSV 请先用 Excel 另存为「CSV UTF-8」。
                 </Text>
                 <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 6 }}>
-                  账单里的账户、分类如果本地没有，导入时会按名字自动创建。
+                  账单里的账户、分类如果本地没有，导入时会按名字自动创建。带「账户2 / 转入账户」列的账单（如
+                  iCost）会直接导成转账，不用再手动补记。
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
                   <Button
@@ -312,6 +414,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                 <View style={{ flexDirection: 'row', marginTop: 12 }}>
                   <Stat label="行数" value={`${result?.total ?? 0}`} />
                   <Stat label="可导入" value={`${result?.drafts.length ?? 0}`} color={t.income} />
+                  <Stat label="转账" value={`${result?.transfers ?? 0}`} />
                   <Stat label="重复" value={`${result?.duplicates ?? 0}`} />
                   <Stat label="跳过" value={`${result?.issues.length ?? 0}`} />
                 </View>
@@ -406,23 +509,24 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
               </Text>
             </View>
 
-            {result && (result.newCategories.length > 0 || result.newAccounts.length > 0) ? (
+            {planned && (planned.categories.length > 0 || planned.accounts.length > 0) ? (
               <View style={{ paddingHorizontal: 16, marginTop: 12 }}>
                 <Card>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Ionicons name="add-circle-outline" size={16} color={t.primary} />
                     <Text style={{ fontSize: 13, fontWeight: '600', color: t.text }}>
-                      导入时会自动新建
+                      导入时会自动新建 {planned.categories.length} 个分类、
+                      {planned.accounts.length} 个账户
                     </Text>
                   </View>
-                  {result.newCategories.length > 0 ? (
+                  {planned.categories.length > 0 ? (
                     <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 6 }}>
-                      分类：{listNames(result.newCategories)}
+                      分类：{listNames(planned.categories.map((c) => c.name))}
                     </Text>
                   ) : null}
-                  {result.newAccounts.length > 0 ? (
+                  {planned.accounts.length > 0 ? (
                     <Text style={{ fontSize: 12, color: t.sub, lineHeight: 19, marginTop: 4 }}>
-                      账户：{listNames(result.newAccounts)}
+                      账户：{listNames(planned.accounts.map((a) => a.name))}
                     </Text>
                   ) : null}
                   <Text style={{ fontSize: 11, color: t.sub, marginTop: 6 }}>
@@ -451,13 +555,26 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                       >
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 14, color: t.text }} numberOfLines={1}>
-                            {d.categoryId ? categoryLabel(data, d.categoryId) : d.categoryName ?? '未分类'}
-                            {!d.categoryId && d.categoryName ? '（新建）' : ''}
+                            {d.type === 'transfer'
+                              ? '转账'
+                              : d.categoryId
+                                ? categoryLabel(data, d.categoryId)
+                                : d.categoryName ?? '未分类'}
+                            {d.type !== 'transfer' && !d.categoryId && d.categoryName
+                              ? '（新建）'
+                              : ''}
                           </Text>
                           <Text style={{ fontSize: 11, color: t.sub, marginTop: 2 }} numberOfLines={1}>
                             {d.occurredAt.slice(0, 10)} {timeOf(d.occurredAt)} ·{' '}
                             {d.accountId ? accountName(data, d.accountId) : d.accountName}
                             {!d.accountId && d.accountName ? '（新建）' : ''}
+                            {d.type === 'transfer' ? (
+                              <>
+                                {' → '}
+                                {d.toAccountId ? accountName(data, d.toAccountId) : d.toAccountName}
+                                {!d.toAccountId && d.toAccountName ? '（新建）' : ''}
+                              </>
+                            ) : null}
                             {d.note ? ` · ${d.note}` : ''}
                           </Text>
                         </View>
@@ -465,10 +582,10 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                           style={{
                             fontSize: 14,
                             fontWeight: '600',
-                            color: d.type === 'expense' ? t.text : t.income,
+                            color: d.type === 'expense' ? t.text : d.type === 'income' ? t.income : t.sub,
                           }}
                         >
-                          {d.type === 'expense' ? '-' : '+'}
+                          {d.type === 'expense' ? '-' : d.type === 'income' ? '+' : ''}
                           {money(d.amount)}
                         </Text>
                       </View>

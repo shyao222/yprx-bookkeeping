@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { createContext, useContext } from 'react';
 import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Bank } from './banks';
 import { useStore } from './store';
 import { light, radius, space, Theme } from './theme';
 import { Txn } from './types';
@@ -208,6 +209,34 @@ export function RoundIcon({
       }}
     >
       <Ionicons name={name} size={iconSize} color={color} />
+    </View>
+  );
+}
+
+/** 银行图标：品牌色方块 + 两字简称 */
+export function BankBadge({ bank, size = 36 }: { bank: Bank; size?: number }) {
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.3,
+        backgroundColor: bank.color,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text
+        style={{
+          color: '#FFFFFF',
+          fontSize: size * 0.31,
+          fontWeight: '700',
+          letterSpacing: -0.3,
+        }}
+        numberOfLines={1}
+      >
+        {bank.short}
+      </Text>
     </View>
   );
 }
