@@ -95,6 +95,7 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。
 - 子页面（设置 / 分类管理 / 导入）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App。
 - 内容区底部留白至少 150，避免被悬浮导航挡住。
+- 快照（`jz:snap:YYYY-MM-DD`）策略：一天一份；内容与上一份完全相同则跳过；最多 `MAX_SNAPS=7` 份，总量超过 `SNAP_BUDGET=8MB` 时删最旧的；`listSnapshots()` 返回 `bytes`（UTF-8 估算）和 `txns` 供设置页展示。
 
 ## 已知限制
 

@@ -4,7 +4,7 @@ import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Divider, Header, RowItem, Screen, Segmented, SheetRow, useTheme } from '../ui';
 import { useStore } from '../store';
-import { toCSV } from '../utils';
+import { fmtBytes, toCSV } from '../utils';
 
 /**
  * 设置页：由各 Tab 右上角的「我的」按钮进入。
@@ -24,7 +24,7 @@ export function SettingsScreen({
   const { data, setSettings, listSnapshots, restoreSnapshot, backupNow } = useStore();
   const [exportOpen, setExportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
-  const [snaps, setSnaps] = useState<{ key: string; day: string }[]>([]);
+  const [snaps, setSnaps] = useState<{ key: string; day: string; bytes: number; txns: number }[]>([]);
 
   const share = async (text: string, title: string) => {
     try {
@@ -102,7 +102,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.2.0
+          一贫如洗 · yprx 1.2.1
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机
@@ -171,7 +171,12 @@ export function SettingsScreen({
               备份与恢复
             </Text>
             <Text style={{ textAlign: 'center', fontSize: 12, color: t.sub, marginTop: 4 }}>
-              每天首次改动自动存一份，保留最近 7 份
+              每天首次改动存一份 · 最多 7 份 · 总量超过 8 MB 先删最旧的
+            </Text>
+            <Text style={{ textAlign: 'center', fontSize: 12, color: t.sub, marginTop: 2 }}>
+              {snaps.length
+                ? `共 ${snaps.length} 份 · ${fmtBytes(snaps.reduce((s, x) => s + x.bytes, 0))}`
+                : '暂无备份'}
             </Text>
             <View style={{ paddingHorizontal: 20, marginTop: 10 }}>
               <Text style={{ fontSize: 11, color: t.sub, lineHeight: 17 }}>
@@ -206,7 +211,7 @@ export function SettingsScreen({
                       ])
                     }
                     style={{
-                      height: 50,
+                      height: 54,
                       paddingHorizontal: 22,
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -217,6 +222,9 @@ export function SettingsScreen({
                       <Ionicons name="time-outline" size={16} color={t.sub} />
                       <Text style={{ fontSize: 14, color: t.text }}>{s.day}</Text>
                     </View>
+                    <Text style={{ fontSize: 12, color: t.sub, flex: 1, textAlign: 'right', marginRight: 14 }}>
+                      {fmtBytes(s.bytes)} · {s.txns} 笔
+                    </Text>
                     <Text style={{ fontSize: 13, color: t.primary }}>恢复</Text>
                   </Pressable>
                 ))

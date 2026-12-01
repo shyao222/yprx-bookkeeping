@@ -16,7 +16,20 @@ import { ymd } from './utils';
 
 const KEY = 'jz:data:v1';
 const SNAP = 'jz:snap:';
+/** 最多保留的份数 */
 const MAX_SNAPS = 7;
+/** 快照总占用上限：超过就从最旧的开始删 */
+const SNAP_BUDGET = 8 * 1024 * 1024;
+
+/** 粗略估算 UTF-8 字节数（中文按 3 字节），避免为了显示大小引入依赖 */
+function byteSize(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+  }
+  return bytes;
+}
 
 /** v1 → v2：给默认父分类补上二级分类（只补一次） */
 function upgradeCategories(data: AppData) {
@@ -93,7 +106,7 @@ type StoreValue = {
     skipped: number;
   }) => { id: string; count: number; newCategories: number; newAccounts: number };
   undoImport: (id: string) => number;
-  listSnapshots: () => Promise<{ key: string; day: string }[]>;
+  listSnapshots: () => Promise<{ key: string; day: string; bytes: number; txns: number }[]>;
   restoreSnapshot: (key: string) => Promise<void>;
   backupNow: () => Promise<void>;
 };
@@ -128,13 +141,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  /** 写快照：一天一份；和上一份内容一样就跳过；份数或总体积超限时删最旧的 */
   const writeSnap = useCallback(async (d: AppData) => {
     const key = `${SNAP}${ymd(new Date())}`;
     const exists = await AsyncStorage.getItem(key);
     if (exists) return;
-    await AsyncStorage.setItem(key, JSON.stringify(d));
+    const json = JSON.stringify(d);
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(SNAP)).sort();
-    const dead = keys.slice(0, Math.max(0, keys.length - MAX_SNAPS));
+    const lastKey = keys[keys.length - 1];
+    if (lastKey) {
+      const last = await AsyncStorage.getItem(lastKey);
+      // 内容和上一份完全一样（比如撤销回原状），没必要再存一份
+      if (last === json) return;
+    }
+    await AsyncStorage.setItem(key, json);
+    const fresh = [...keys, key].sort();
+    const pairs = await AsyncStorage.multiGet(fresh);
+    let total = 0;
+    const dead: string[] = [];
+    // 从新到旧累计，超出份数或体积预算的删除
+    [...pairs].reverse().forEach(([k, v], i) => {
+      total += v ? byteSize(v) : 0;
+      if (i >= MAX_SNAPS || total > SNAP_BUDGET) dead.push(k);
+    });
     if (dead.length) await AsyncStorage.multiRemove(dead);
   }, []);
 
@@ -371,7 +400,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const listSnapshots = useCallback(async () => {
     const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(SNAP));
-    return keys.map((k) => ({ key: k, day: k.slice(SNAP.length) })).sort((a, b) => (a.day < b.day ? 1 : -1));
+    const pairs = await AsyncStorage.multiGet(keys);
+    return pairs
+      .map(([key, value]) => {
+        let txns = 0;
+        if (value) {
+          try {
+            const parsed = JSON.parse(value);
+            txns = Array.isArray(parsed.txns) ? parsed.txns.length : 0;
+          } catch {
+            txns = 0;
+          }
+        }
+        return {
+          key,
+          day: key.slice(SNAP.length),
+          bytes: value ? byteSize(value) : 0,
+          txns,
+        };
+      })
+      .sort((a, b) => (a.day < b.day ? 1 : -1));
   }, []);
 
   const restoreSnapshot = useCallback(async (key: string) => {
