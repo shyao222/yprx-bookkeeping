@@ -1,13 +1,13 @@
 /**
  * 银行列表：用于储蓄卡 / 信用卡账户。
- * 没有引入真实 logo（版权 + 体积），用「品牌色 + 简称」的小方块当图标，
- * 和银行 App 图标的观感接近，也能在列表里一眼区分。
+ * 图标在 AccountIcon 里按品牌色渲染；17 家常见银行有 bankMarks.ts 里的
+ * 真实标识，其余银行用统一的银行大楼图形。
  */
 export type Bank = {
   id: string;
   /** 全名，存进 Account.bank */
   name: string;
-  /** 图标上的简称（2 字） */
+  /** 图标上的简称（仓库里保留，供导入匹配和无障碍文本使用） */
   short: string;
   /** 品牌色 */
   color: string;

@@ -2,6 +2,8 @@ export type TxnType = 'expense' | 'income' | 'transfer';
 export type AccountType = 'cash' | 'debit' | 'credit' | 'alipay' | 'wechat' | 'other';
 /** 自动备份间隔 */
 export type BackupEvery = 'day' | 'week' | 'month';
+/** 记账时间精度：只记日期 / 精确到分钟 */
+export type TimePrecision = 'day' | 'minute';
 
 export interface Account {
   id: string;
@@ -9,6 +11,8 @@ export interface Account {
   type: AccountType;
   initialBalance: number; // 单位：分
   hidden: boolean;
+  /** 归档后不出现在记账选择、资产汇总里，历史记录仍然保留 */
+  archived?: boolean;
   sort: number;
   /** 银行 id（见 src/banks.ts），储蓄卡 / 信用卡用来显示对应银行图标 */
   bank?: string;
@@ -64,12 +68,14 @@ export interface Settings {
   currency: string;
   lastCategoryId?: string;
   lastAccountId?: string;
+  /** 记账时间是否显示 / 选择到分钟 */
+  timePrecision: TimePrecision;
   /** 自动备份：是否开启 + 间隔（每天 / 每周 / 每月） */
   backup: { auto: boolean; every: BackupEvery };
 }
 
 export interface AppData {
-  version: 6;
+  version: 7;
   settings: Settings;
   categories: Category[];
   accounts: Account[];

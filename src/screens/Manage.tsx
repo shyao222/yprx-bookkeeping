@@ -2,9 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  LayoutAnimation,
   Modal,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -71,83 +73,115 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                   const open = !!expanded[root.id];
                   return (
                     <View key={root.id}>
-                      <Pressable
-                        onPress={() => setTarget({ category: root, parent: null, type: root.type })}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          paddingHorizontal: 16,
-                          paddingVertical: 9,
-                          opacity: pressed ? 0.6 : 1,
-                        })}
-                      >
-                        <RoundIcon name={root.icon as any} color={root.color} size={36} iconSize={18} />
-                        <Text style={{ flex: 1, marginLeft: 12, fontSize: 15, color: t.text }}>
-                          {root.name}
-                        </Text>
-                        {kids.length ? (
-                          <Text style={{ fontSize: 12, color: t.sub, marginRight: 6 }}>{kids.length}</Text>
-                        ) : null}
-                        {kids.length ? (
-                          <Pressable
-                            onPress={() =>
-                              setExpanded((prev) => ({ ...prev, [root.id]: !prev[root.id] }))
+                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
+                        <Pressable
+                          onPress={() => {
+                            if (kids.length) {
+                              // 有二级分类时，点一级分类就是展开 / 收起图标
+                              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                              setExpanded((prev) => ({ ...prev, [root.id]: !prev[root.id] }));
+                            } else {
+                              setTarget({ category: root, parent: null, type: root.type });
                             }
-                            hitSlop={10}
-                            style={{ padding: 2 }}
-                          >
-                            <Ionicons
-                              name={open ? 'chevron-up' : 'chevron-down'}
-                              size={16}
-                              color={t.sub}
-                            />
-                          </Pressable>
+                          }}
+                          style={({ pressed }) => ({
+                            flex: 1,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            paddingVertical: 9,
+                            opacity: pressed ? 0.6 : 1,
+                          })}
+                        >
+                          <RoundIcon name={root.icon as any} color={root.color} size={36} iconSize={18} />
+                          <Text style={{ flex: 1, marginLeft: 12, fontSize: 15, color: t.text }}>
+                            {root.name}
+                          </Text>
+                          {kids.length ? (
+                            <Text style={{ fontSize: 12, color: t.sub, marginRight: 4 }}>{kids.length}</Text>
+                          ) : null}
+                        </Pressable>
+                        {kids.length ? (
+                          <>
+                            <Pressable
+                              onPress={() => setTarget({ category: root, parent: null, type: root.type })}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel="编辑一级分类"
+                              style={{ padding: 6 }}
+                            >
+                              <Ionicons name="create-outline" size={16} color={t.sub} />
+                            </Pressable>
+                            <Pressable
+                              onPress={() => {
+                                LayoutAnimation.configureNext(
+                                  LayoutAnimation.Presets.easeInEaseOut,
+                                );
+                                setExpanded((prev) => ({ ...prev, [root.id]: !prev[root.id] }));
+                              }}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={open ? '收起二级分类' : '展开二级分类'}
+                              style={{ padding: 4 }}
+                            >
+                              <Ionicons
+                                name={open ? 'chevron-up' : 'chevron-down'}
+                                size={16}
+                                color={t.sub}
+                              />
+                            </Pressable>
+                          </>
                         ) : (
                           <Ionicons name="chevron-forward" size={16} color={t.line} />
                         )}
-                      </Pressable>
+                      </View>
 
-                      {open
-                        ? kids.map((kid) => (
+                      {open ? (
+                        <View style={styles.kidGrid}>
+                          {kids.map((kid) => (
                             <Pressable
                               key={kid.id}
                               onPress={() =>
                                 setTarget({ category: kid, parent: root, type: kid.type })
                               }
-                              style={({ pressed }) => ({
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                paddingLeft: 46,
-                                paddingRight: 16,
-                                paddingVertical: 8,
-                                opacity: pressed ? 0.6 : 1,
-                              })}
+                              style={styles.kidCell}
                             >
-                              <View
-                                style={{
-                                  width: 6,
-                                  height: 6,
-                                  borderRadius: 3,
-                                  backgroundColor: kid.color,
-                                  marginRight: 10,
-                                }}
+                              <RoundIcon
+                                name={kid.icon as any}
+                                color={kid.color}
+                                size={44}
+                                iconSize={21}
                               />
-                              <Text style={{ flex: 1, fontSize: 14, color: t.text }}>{kid.name}</Text>
-                              <Ionicons name="chevron-forward" size={14} color={t.line} />
+                              <Text
+                                style={{ fontSize: 10.5, color: t.text, marginTop: 4 }}
+                                numberOfLines={1}
+                              >
+                                {kid.name}
+                              </Text>
                             </Pressable>
-                          ))
-                        : null}
-
-                      {open ? (
-                        <Pressable
-                          onPress={() =>
-                            setTarget({ category: null, parent: root, type: root.type })
-                          }
-                          style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 46, paddingVertical: 8 }}
-                        >
-                          <Ionicons name="add" size={14} color={t.primary} />
-                          <Text style={{ fontSize: 13, color: t.primary, marginLeft: 4 }}>添加子分类</Text>
-                        </Pressable>
+                          ))}
+                          <Pressable
+                            onPress={() =>
+                              setTarget({ category: null, parent: root, type: root.type })
+                            }
+                            style={styles.kidCell}
+                          >
+                            <View
+                              style={{
+                                width: 44,
+                                height: 44,
+                                borderRadius: 22,
+                                borderWidth: 1.5,
+                                borderStyle: 'dashed',
+                                borderColor: t.line,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Ionicons name="add" size={20} color={t.primary} />
+                            </View>
+                            <Text style={{ fontSize: 10.5, color: t.sub, marginTop: 4 }}>添加</Text>
+                          </Pressable>
+                        </View>
                       ) : null}
 
                       {i < roots.length - 1 || open ? <Divider /> : null}
@@ -159,7 +193,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
           );
         })}
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 20 }}>
-          点父分类可以编辑或添加子分类
+          点一级分类展开二级图标；点图标可以改名、换图标或排序
         </Text>
       </ScrollView>
 
@@ -416,3 +450,18 @@ function CategoryEditor({
     </Modal>
   );
 }
+
+const styles = StyleSheet.create({
+  kidGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 8,
+    paddingBottom: 10,
+    paddingTop: 2,
+  },
+  kidCell: {
+    width: '20%',
+    alignItems: 'center',
+    paddingVertical: 7,
+  },
+});

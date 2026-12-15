@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { createContext, useContext } from 'react';
-import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Bank } from './banks';
 import { useStore } from './store';
 import { light, radius, space, Theme } from './theme';
 import { Txn } from './types';
@@ -11,6 +10,56 @@ import { accountName, categoryLabel, money, monthLabel, shiftMonth, timeOf } fro
 const ThemeCtx = createContext<Theme>(light);
 export const useTheme = () => useContext(ThemeCtx);
 export const ThemeProvider = ThemeCtx.Provider;
+
+/**
+ * 页面进入动画：Tab 之间淡入上移，子页面从右侧滑入。
+ * 用原生 driver，列表滚动时也不掉帧。
+ */
+export function PageTransition({
+  children,
+  mode = 'slide',
+}: {
+  children: React.ReactNode;
+  mode?: 'slide' | 'fade';
+}) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    v.setValue(0);
+    const anim = Animated.timing(v, {
+      toValue: 1,
+      duration: mode === 'slide' ? 240 : 190,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [mode, v]);
+
+  return (
+    <Animated.View
+      style={{
+        flex: 1,
+        opacity: v,
+        transform: [
+          {
+            translateX: v.interpolate({
+              inputRange: [0, 1],
+              outputRange: [mode === 'slide' ? 22 : 0, 0],
+            }),
+          },
+          {
+            translateY: v.interpolate({
+              inputRange: [0, 1],
+              outputRange: [mode === 'slide' ? 0 : 10, 0],
+            }),
+          },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 export function Screen({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
   const t = useTheme();
@@ -209,34 +258,6 @@ export function RoundIcon({
       }}
     >
       <Ionicons name={name} size={iconSize} color={color} />
-    </View>
-  );
-}
-
-/** 银行图标：品牌色方块 + 两字简称 */
-export function BankBadge({ bank, size = 36 }: { bank: Bank; size?: number }) {
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.3,
-        backgroundColor: bank.color,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Text
-        style={{
-          color: '#FFFFFF',
-          fontSize: size * 0.31,
-          fontWeight: '700',
-          letterSpacing: -0.3,
-        }}
-        numberOfLines={1}
-      >
-        {bank.short}
-      </Text>
     </View>
   );
 }

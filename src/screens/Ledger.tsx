@@ -293,7 +293,13 @@ export function LedgerScreen({
             </Text>
           </View>
         )}
-        renderItem={({ item }) => <TxnRow txn={item} onPress={() => onOpenEntry(item)} showTime />}
+        renderItem={({ item }) => (
+          <TxnRow
+            txn={item}
+            onPress={() => onOpenEntry(item)}
+            showTime={data.settings.timePrecision === 'minute'}
+          />
+        )}
         ListEmptyComponent={<Empty text="这个月还没有记录，点右下角 + 记一笔" />}
       />
 

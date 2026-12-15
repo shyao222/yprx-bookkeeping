@@ -329,7 +329,7 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
               onChangeText={setJsonText}
               multiline
               textAlignVertical="top"
-              placeholder='{"version":6,"txns":[...]}'
+              placeholder='{"version":7,"txns":[...]}'
               placeholderTextColor={t.sub}
               style={{
                 height: 180,

@@ -184,8 +184,13 @@ export function seedData(): AppData {
   ];
 
   return {
-    version: 6,
-    settings: { theme: 'system', currency: 'CNY', backup: { auto: true, every: 'day' } },
+    version: 7,
+    settings: {
+      theme: 'system',
+      currency: 'CNY',
+      timePrecision: 'day',
+      backup: { auto: true, every: 'day' },
+    },
     categories,
     accounts,
     txns: [],

@@ -12,11 +12,13 @@ import { toCSV } from '../utils';
  */
 export function SettingsScreen({
   onBack,
+  onOpenPrefs,
   onOpenCategories,
   onOpenImport,
   onOpenBackup,
 }: {
   onBack: () => void;
+  onOpenPrefs: () => void;
   onOpenCategories: () => void;
   onOpenImport: () => void;
   onOpenBackup: () => void;
@@ -49,6 +51,13 @@ export function SettingsScreen({
       >
         <View style={{ paddingHorizontal: 16, marginTop: 4 }}>
           <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <RowItem
+              icon="options-outline"
+              title="记账偏好"
+              value={data.settings.timePrecision === 'minute' ? '时间到分钟' : '只记日期'}
+              onPress={onOpenPrefs}
+            />
+            <Divider />
             <RowItem
               icon="pricetags-outline"
               title="分类管理"
@@ -97,7 +106,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.3.0
+          一贫如洗 · yprx 1.4.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机

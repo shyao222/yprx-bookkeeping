@@ -82,17 +82,23 @@ function refreshChildIcons(data: AppData) {
 function migrate(raw: any): AppData {
   const base = seedData();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.txns)) return base;
+  const accountList: any[] =
+    Array.isArray(raw.accounts) && raw.accounts.length ? raw.accounts : base.accounts;
   const data: AppData = {
-    version: 6,
+    version: 7,
     settings: {
       ...base.settings,
       ...(raw.settings ?? {}),
+      // v6 → v7：记账时间精度，老数据默认只记日期
+      timePrecision: raw.settings?.timePrecision === 'minute' ? 'minute' : 'day',
       // 老数据没有 backup 字段，补默认值（每天自动备份）
       backup: { ...base.settings.backup, ...(raw.settings?.backup ?? {}) },
     },
     categories:
       Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
-    accounts: Array.isArray(raw.accounts) && raw.accounts.length ? raw.accounts : base.accounts,
+    accounts: accountList
+      .filter((a: any) => a && typeof a === 'object')
+      .map((a: any) => ({ ...a, archived: !!a.archived })),
     txns: raw.txns.filter((t: any) => t && typeof t.amount === 'number'),
     imports: Array.isArray(raw.imports)
       ? raw.imports.filter((b: any) => b && typeof b.id === 'string' && Array.isArray(b.txnIds))
@@ -101,8 +107,10 @@ function migrate(raw: any): AppData {
   const from = raw.version ?? 1;
   if (from < 2) upgradeCategories(data);
   if (from < 3) refreshChildIcons(data);
+  // v3 → v4：账单多了 sourceId / importId（可选，不用迁移）
   // v4 → v5：账户多了可选的 bank 字段
   // v5 → v6：设置多了 backup（自动备份开关 / 间隔），老数据用默认值
+  // v6 → v7：账户多了 archived（归档）字段，设置多了 timePrecision
   return data;
 }
 
@@ -119,7 +127,7 @@ type StoreValue = {
   moveCategory: (id: string, dir: -1 | 1) => void;
   addAccount: (input: Omit<Account, 'id' | 'sort'>) => void;
   updateAccount: (id: string, patch: Partial<Account>) => void;
-  removeAccount: (id: string) => 'deleted' | 'hidden';
+  removeAccount: (id: string) => 'deleted' | 'archived';
   setSettings: (patch: Partial<Settings>) => void;
   replaceData: (d: AppData) => void;
   importTxns: (input: {
@@ -316,14 +324,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const removeAccount = useCallback((id: string): 'deleted' | 'hidden' => {
+  const removeAccount = useCallback((id: string): 'deleted' | 'archived' => {
     const used = ref.current.txns.some((t) => t.accountId === id || t.toAccountId === id);
     if (used) {
+      // 有历史记录的账户不能直接删：改成归档，历史仍然可查
       setData((d) => ({
         ...d,
-        accounts: d.accounts.map((a) => (a.id === id ? { ...a, hidden: true } : a)),
+        accounts: d.accounts.map((a) =>
+          a.id === id ? { ...a, archived: true, hidden: false } : a,
+        ),
       }));
-      return 'hidden';
+      return 'archived';
     }
     setData((d) => ({ ...d, accounts: d.accounts.filter((a) => a.id !== id) }));
     return 'deleted';

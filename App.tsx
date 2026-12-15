@@ -5,27 +5,32 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
+  LayoutAnimation,
+  Platform,
   Pressable,
   Text,
+  UIManager,
   View,
   useColorScheme,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AccountDetailScreen } from './src/screens/AccountDetail';
 import { EntrySheet } from './src/EntrySheet';
 import { AssetsScreen } from './src/screens/Assets';
 import { BackupScreen } from './src/screens/Backup';
 import { ImportScreen } from './src/screens/Import';
 import { LedgerScreen } from './src/screens/Ledger';
 import { CategoriesScreen } from './src/screens/Manage';
+import { PreferencesScreen } from './src/screens/Preferences';
 import { SettingsScreen } from './src/screens/Settings';
 import { StatsScreen } from './src/screens/Stats';
 import { StoreProvider, useStore } from './src/store';
 import { dark, light } from './src/theme';
 import { Txn } from './src/types';
-import { ThemeProvider, useTheme } from './src/ui';
+import { PageTransition, ThemeProvider, useTheme } from './src/ui';
 
 type TabKey = 'ledger' | 'assets' | 'stats';
-type SubKey = 'settings' | 'categories' | 'import' | 'backup';
+type SubKey = 'settings' | 'prefs' | 'categories' | 'import' | 'backup';
 
 const TABS: {
   key: TabKey;
@@ -74,11 +79,22 @@ function Root() {
   const [tab, setTab] = useState<TabKey>('ledger');
   // 子页面用栈保存：设置 → 分类管理，返回时回到上一级而不是直接回 Tab
   const [subs, setSubs] = useState<SubKey[]>([]);
+  /** 资产里点开的账户详情；和子页面栈互斥，返回先回资产列表 */
+  const [accountId, setAccountId] = useState<string | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryTxn, setEntryTxn] = useState<Txn | null>(null);
   const [deleted, setDeleted] = useState<Txn | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const targetRef = useRef<React.ComponentRef<typeof View>>(null);
+
+  useEffect(() => {
+    // 老架构的 Android 需要手动打开 LayoutAnimation；新架构里是原生支持 / no-op
+    const fabric = (globalThis as unknown as { nativeFabricUIManager?: unknown })
+      .nativeFabricUIManager;
+    if (Platform.OS === 'android' && !fabric && UIManager.setLayoutAnimationEnabledExperimental) {
+      UIManager.setLayoutAnimationEnabledExperimental(true);
+    }
+  }, []);
 
   useEffect(
     () => () => {
@@ -87,11 +103,15 @@ function Root() {
     [],
   );
 
-  // 系统返回键 / 全面屏左滑：先关弹层，再退一级子页面，都没有才让系统退出 App
+  // 系统返回键 / 全面屏左滑：先关弹层，再退账户详情 / 子页面，都没有才让系统退出 App
   useEffect(() => {
     const onBack = () => {
       if (entryOpen) {
         setEntryOpen(false);
+        return true;
+      }
+      if (accountId) {
+        setAccountId(null);
         return true;
       }
       if (subs.length > 0) {
@@ -102,7 +122,7 @@ function Root() {
     };
     const handle = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => handle.remove();
-  }, [entryOpen, subs.length]);
+  }, [entryOpen, accountId, subs.length]);
 
   const pushSub = (key: SubKey) => setSubs((s) => [...s, key]);
   const popSub = () => setSubs((s) => s.slice(0, -1));
@@ -112,6 +132,12 @@ function Root() {
     setEntryOpen(true);
   };
 
+  const changeTab = (next: TabKey) => {
+    if (next === tab) return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setTab(next);
+  };
+
   const handleDeleted = (txn: Txn) => {
     setDeleted(txn);
     if (timer.current) clearTimeout(timer.current);
@@ -119,40 +145,87 @@ function Root() {
   };
 
   const sub = subs[subs.length - 1];
-  if (sub === 'categories') return <CategoriesScreen onBack={popSub} />;
-  if (sub === 'import') return <ImportScreen onBack={popSub} />;
-  if (sub === 'backup') return <BackupScreen onBack={popSub} />;
-  if (sub === 'settings') {
-    return (
-      <SettingsScreen
-        onBack={popSub}
-        onOpenCategories={() => pushSub('categories')}
-        onOpenImport={() => pushSub('import')}
-        onOpenBackup={() => pushSub('backup')}
-      />
+  let content: React.ReactNode;
+
+  if (sub === 'categories') {
+    content = (
+      <PageTransition key="categories">
+        <CategoriesScreen onBack={popSub} />
+      </PageTransition>
+    );
+  } else if (sub === 'import') {
+    content = (
+      <PageTransition key="import">
+        <ImportScreen onBack={popSub} />
+      </PageTransition>
+    );
+  } else if (sub === 'backup') {
+    content = (
+      <PageTransition key="backup">
+        <BackupScreen onBack={popSub} />
+      </PageTransition>
+    );
+  } else if (sub === 'prefs') {
+    content = (
+      <PageTransition key="prefs">
+        <PreferencesScreen onBack={popSub} onOpenCategories={() => pushSub('categories')} />
+      </PageTransition>
+    );
+  } else if (sub === 'settings') {
+    content = (
+      <PageTransition key="settings">
+        <SettingsScreen
+          onBack={popSub}
+          onOpenPrefs={() => pushSub('prefs')}
+          onOpenCategories={() => pushSub('categories')}
+          onOpenImport={() => pushSub('import')}
+          onOpenBackup={() => pushSub('backup')}
+        />
+      </PageTransition>
+    );
+  } else if (accountId) {
+    content = (
+      <PageTransition key={`account-${accountId}`}>
+        <AccountDetailScreen
+          accountId={accountId}
+          onBack={() => setAccountId(null)}
+          onOpenEntry={openEntry}
+        />
+      </PageTransition>
+    );
+  } else {
+    content = (
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        {/* 磨砂要模糊的内容：三个 Tab 的页面 */}
+        <BlurTargetView ref={targetRef} style={{ flex: 1 }}>
+          <PageTransition key={tab} mode="fade">
+            {tab === 'ledger' ? (
+              <LedgerScreen onOpenEntry={openEntry} onOpenSettings={() => pushSub('settings')} />
+            ) : tab === 'assets' ? (
+              <AssetsScreen
+                onOpenSettings={() => pushSub('settings')}
+                onOpenAccount={setAccountId}
+              />
+            ) : (
+              <StatsScreen onOpenSettings={() => pushSub('settings')} />
+            )}
+          </PageTransition>
+        </BlurTargetView>
+
+        <TabBar
+          tab={tab}
+          onChange={changeTab}
+          onAdd={() => openEntry()}
+          targetRef={targetRef}
+          isDark={t.isDark}
+        />
+      </View>
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {/* 磨砂要模糊的内容：三个 Tab 的页面 */}
-      <BlurTargetView ref={targetRef} style={{ flex: 1 }}>
-        {tab === 'ledger' ? (
-          <LedgerScreen onOpenEntry={openEntry} onOpenSettings={() => pushSub('settings')} />
-        ) : tab === 'assets' ? (
-          <AssetsScreen onOpenSettings={() => pushSub('settings')} />
-        ) : (
-          <StatsScreen onOpenSettings={() => pushSub('settings')} />
-        )}
-      </BlurTargetView>
-
-      <TabBar
-        tab={tab}
-        onChange={setTab}
-        onAdd={() => openEntry()}
-        targetRef={targetRef}
-        isDark={t.isDark}
-      />
+      {content}
 
       {deleted ? (
         <View

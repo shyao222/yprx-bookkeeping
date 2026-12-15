@@ -1,4 +1,5 @@
-import { Account, AppData, Category, Txn } from './types';
+import { bankById } from './banks';
+import { Account, AccountType, AppData, Category, Txn } from './types';
 
 export const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
 
@@ -41,6 +42,16 @@ export function dayLabel(key: string): string {
   if (key === today) return '今天';
   if (key === yesterday) return '昨天';
   return `${m}月${d}日 周${WEEK[date.getDay()]}`;
+}
+
+/** "2026年12月13日" */
+export function fullDateLabel(d: Date): string {
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+/** "周六" */
+export function weekdayLabel(d: Date): string {
+  return `周${WEEK[d.getDay()]}`;
 }
 
 function withComma(n: number): string {
@@ -202,6 +213,30 @@ export function categoryName(data: AppData, id?: string): string {
 export function accountName(data: AppData, id?: string): string {
   if (!id) return '';
   return data.accounts.find((a) => a.id === id)?.name ?? '未知账户';
+}
+
+export function accountTypeLabel(type: AccountType): string {
+  switch (type) {
+    case 'cash':
+      return '现金';
+    case 'credit':
+      return '信用卡';
+    case 'debit':
+      return '储蓄卡';
+    case 'alipay':
+      return '支付宝';
+    case 'wechat':
+      return '微信';
+    default:
+      return '其他';
+  }
+}
+
+/** "招商银行 · 储蓄卡" / "支付宝" */
+export function accountSubtitle(a: Account): string {
+  const bank = bankById(a.bank);
+  const label = accountTypeLabel(a.type);
+  return bank ? `${bank.name} · ${label}` : label;
 }
 
 export function sortTxns(list: Txn[]): Txn[] {
