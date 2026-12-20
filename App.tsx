@@ -81,6 +81,8 @@ function Root() {
   const [subs, setSubs] = useState<SubKey[]>([]);
   /** 资产里点开的账户详情；和子页面栈互斥，返回先回资产列表 */
   const [accountId, setAccountId] = useState<string | null>(null);
+  /** 子页面切换方向：进入下一级从右滑入，返回上一级从左滑入 */
+  const [navMode, setNavMode] = useState<'slide' | 'back'>('slide');
   const [entryOpen, setEntryOpen] = useState(false);
   const [entryTxn, setEntryTxn] = useState<Txn | null>(null);
   const [deleted, setDeleted] = useState<Txn | null>(null);
@@ -111,10 +113,12 @@ function Root() {
         return true;
       }
       if (accountId) {
+        setNavMode('back');
         setAccountId(null);
         return true;
       }
       if (subs.length > 0) {
+        setNavMode('back');
         setSubs((s) => s.slice(0, -1));
         return true;
       }
@@ -124,8 +128,14 @@ function Root() {
     return () => handle.remove();
   }, [entryOpen, accountId, subs.length]);
 
-  const pushSub = (key: SubKey) => setSubs((s) => [...s, key]);
-  const popSub = () => setSubs((s) => s.slice(0, -1));
+  const pushSub = (key: SubKey) => {
+    setNavMode('slide');
+    setSubs((s) => [...s, key]);
+  };
+  const popSub = () => {
+    setNavMode('back');
+    setSubs((s) => s.slice(0, -1));
+  };
 
   const openEntry = (txn?: Txn) => {
     setEntryTxn(txn ?? null);
@@ -145,35 +155,36 @@ function Root() {
   };
 
   const sub = subs[subs.length - 1];
+  const subKey = `sub:${subs.join('>')}`;
   let content: React.ReactNode;
 
   if (sub === 'categories') {
     content = (
-      <PageTransition key="categories">
+      <PageTransition key={subKey} mode={navMode}>
         <CategoriesScreen onBack={popSub} />
       </PageTransition>
     );
   } else if (sub === 'import') {
     content = (
-      <PageTransition key="import">
+      <PageTransition key={subKey} mode={navMode}>
         <ImportScreen onBack={popSub} />
       </PageTransition>
     );
   } else if (sub === 'backup') {
     content = (
-      <PageTransition key="backup">
+      <PageTransition key={subKey} mode={navMode}>
         <BackupScreen onBack={popSub} />
       </PageTransition>
     );
   } else if (sub === 'prefs') {
     content = (
-      <PageTransition key="prefs">
+      <PageTransition key={subKey} mode={navMode}>
         <PreferencesScreen onBack={popSub} onOpenCategories={() => pushSub('categories')} />
       </PageTransition>
     );
   } else if (sub === 'settings') {
     content = (
-      <PageTransition key="settings">
+      <PageTransition key={subKey} mode={navMode}>
         <SettingsScreen
           onBack={popSub}
           onOpenPrefs={() => pushSub('prefs')}
@@ -185,10 +196,13 @@ function Root() {
     );
   } else if (accountId) {
     content = (
-      <PageTransition key={`account-${accountId}`}>
+      <PageTransition key={`account-${accountId}`} mode={navMode}>
         <AccountDetailScreen
           accountId={accountId}
-          onBack={() => setAccountId(null)}
+          onBack={() => {
+            setNavMode('back');
+            setAccountId(null);
+          }}
           onOpenEntry={openEntry}
         />
       </PageTransition>
@@ -204,7 +218,10 @@ function Root() {
             ) : tab === 'assets' ? (
               <AssetsScreen
                 onOpenSettings={() => pushSub('settings')}
-                onOpenAccount={setAccountId}
+                onOpenAccount={(id) => {
+                  setNavMode('slide');
+                  setAccountId(id);
+                }}
               />
             ) : (
               <StatsScreen onOpenSettings={() => pushSub('settings')} />

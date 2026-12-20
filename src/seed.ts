@@ -184,7 +184,7 @@ export function seedData(): AppData {
   ];
 
   return {
-    version: 7,
+    version: 8,
     settings: {
       theme: 'system',
       currency: 'CNY',

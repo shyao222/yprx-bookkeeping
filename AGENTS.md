@@ -18,9 +18,10 @@
 App.tsx              底部磨砂导航（账本 / 资产 / 统计 + 圆形新增）、子页面返回栈、账户详情、记账弹层
 index.ts             registerRootComponent
 src/types.ts         数据模型（Account / Category / Txn / Settings / ImportBatch）
+src/accountTypes.ts  账户类型分组 / 中文名 / 按账户名推断类型（导入和迁移共用）
 src/banks.ts         银行列表（全名 / 简称 / 品牌色），卡片账户用
 src/bankMarks.ts     17 家常见银行的真实标识路径（1024×1024，填充路径）
-src/AccountIcon.tsx  账户头像：支付宝 / 微信 / 银行 / 现金 / 其他
+src/AccountIcon.tsx  账户头像：支付宝 / 微信 / 银行 / 现金 / 余额宝等理财钱包图标
 src/seed.ts          默认分类、账户、子分类图标、配色
 src/utils.ts         金额（分）、日期、分类层级、统计、CSV
 src/store.tsx        全局状态、持久化、迁移、每日快照、导入批次
@@ -28,8 +29,8 @@ src/import/csv.ts    CSV 解析、表头识别、字段映射、转账、去重�
 src/import/entities.ts 导入时按名字补全账户 / 分类（纯函数，可单测）
 src/ui.tsx           主题 Context + Card/Segmented/TxnRow/PageTransition 等
 src/CalendarSheet.tsx 记账用的白色日历（固定浅色）
-src/AccountEditor.tsx 新建 / 修改账户（银行图标网格）
-src/EntrySheet.tsx   记一笔 / 编辑 / 转账 / 记账偏好入口
+src/AccountEditor.tsx 新建 / 修改账户（选择类型列表 + 银行图标网格）
+src/EntrySheet.tsx   记一笔 / 编辑 / 转账（一级图标行 + 二级图标网格 + 数字键盘）
 src/screens/         Ledger / AccountDetail / Assets / Preferences / Settings / Backup / Manage / Import
 scripts/shot.ps1     重启 App + 截图
 scripts/logs.ps1     崩溃与 JS 错误
@@ -78,9 +79,10 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 删除父分类会连同子分类一起删除/归档。
 - 金额一律整数「分」，禁止浮点元。
 - 时间一律 ISO 字符串，展示时再格式化。
-- 账户 `bank` 存 `banks.ts` 的 id，只有储蓄卡 / 信用卡会设置；`settings.backup = { auto, every }` 控制自动备份（`every: 'day' | 'week' | 'month'`）；`settings.timePrecision` 控制记账时间显示到日 / 分钟；数据版本 `version: 7`。
+- 账户 `bank` 存 `banks.ts` 的 id，只有储蓄卡 / 信用卡会设置；`settings.backup = { auto, every }` 控制自动备份（`every: 'day' | 'week' | 'month'`）；`settings.timePrecision` 控制记账时间显示到日 / 分钟；数据版本 `version: 8`。
+- 账户 `type` 除现金 / 储蓄卡 / 信用卡 / 支付宝 / 微信 / 其他外，还有余额宝 `yuebao`、余利宝 `yulibao`、小荷包 `xiaohebao`、蚂蚁财富 `mayi`、微信零钱通 `wechat_lqt`、腾讯理财通 `tencent_lct`、QQ钱包 `qq`、抖音钱包 `douyin`、多多钱包 `pdd`；名称和分组见 `accountTypes.ts`，图标见 `assets/account-icons/`。
 - 账户有 `hidden`（隐藏）和 `archived`（归档）两个独立状态：都不出现在记账选择里，归档账户也不计入资产汇总；有历史记录的账户删除时会改为归档。
-- 数据结构变更必须：改 `types.ts` 的 `version`、在 `store.tsx` 的 `migrate()` 里加一档迁移；`migrate()` 会给老数据补 `settings.backup` / `settings.timePrecision` / `accounts.archived` 默认值。
+- 数据结构变更必须：改 `types.ts` 的 `version`、在 `store.tsx` 的 `migrate()` 里加一档迁移；`migrate()` 会给老数据补 `settings.backup` / `settings.timePrecision` / `accounts.archived` 默认值；v7→v8 会按账户名把老账户补成更细类型（如余额宝、微信零钱通）。
 
 ## 账单导入约定
 
@@ -100,10 +102,12 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 底部导航是三段胶囊 + 右侧圆形新增（`App.tsx` 的 `TabBar`），不再有「我的」Tab；设置入口是各页右上角的 `SettingsButton`。
 - 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。
 - 子页面（设置 / 记账偏好 / 分类管理 / 导入 / 备份与恢复）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App；账户详情用单独的 `accountId` 状态，返回回资产列表。
-- 页面切换用 `ui.tsx` 的 `PageTransition`：Tab 之间淡入上移，子页面从右滑入；展开二级分类用 `LayoutAnimation`。
-- 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗。
-- 分类选择是两级图标网格：一级图标 → 二级图标，不再用横向滚动的一级菜单；只允许保存叶子分类 id。
+- 页面切换用 `ui.tsx` 的 `PageTransition`：Tab 之间淡入上移，子页面用 `slide` / `back` 做左右整页滑动；展开二级分类用 `LayoutAnimation`。
+- 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗；开启时间精度时日历底部显示时间行，点时间再开系统时间选择器。
+- 记账界面参考 iCost：顶部类型切换、一级分类横向图标行、二级分类图标卡片、账户按钮、金额 + 日期/备注卡片、底部自定义数字键盘（保存再记 / 完成）。只允许保存叶子分类 id。
+- 分类选择是两级图标网格：一级图标 → 二级图标；只允许保存叶子分类 id。
 - 账户选择用 `AccountPicker`（账户按钮 + 上下滚动弹层），不要再用横向账户 chips。
+- 底部弹层（账户更多 / 新建账户 / 分类编辑 / 账户选择 / 日历 / 记账偏好）不加暗色遮罩，只让面板从下方滑入；不要用 `backgroundColor: t.overlay` 包 Modal 根节点。
 - 账户头像统一用 `AccountAvatar`，不要再画「品牌色 + 两字简称」的文字方块；支付宝 / 微信走 Ionicons 的 `logo-alipay` / `logo-wechat`。
 - 内容区底部留白至少 150，避免被悬浮导航挡住。
 - 快照（`jz:snap:YYYY-MM-DD`）策略：按 `settings.backup.every`（每天 / 每周 / 每月）自动存，关掉 auto 后只手动；内容与上一份完全相同则跳过；最多 `MAX_SNAPS=7` 份，总量超过 `SNAP_BUDGET=8MB` 时删最旧的；`writeSnap()` 每次启动每天只检查一次，手动备份用 `{ force: true }` 绕过去重和间隔。
@@ -112,8 +116,8 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 ## 已知限制
 
 - 账户不能拖拽排序。
-- 账户图标里 17 家常见银行（工行 / 建行 / 农行 / 中行 / 交行 / 招行 / 邮储 / 中信 / 浦发 / 民生 / 兴业 / 光大 / 平安 / 华夏 / 广发 / 北京 / 南京）有真实标识路径，上海 / 宁波 / 江苏 / 其他银行用品牌色 + 银行大楼图形；支付宝 / 微信是 Ionicons 里的品牌标识。
-- 导出 CSV 走系统分享面板的文本消息；导出 JSON 走缓存文件 + 分享（`expo-sharing`）。
+- 账户图标里 17 家常见银行（工行 / 建行 / 农行 / 中行 / 交行 / 招行 / 邮储 / 中信 / 浦发 / 民生 / 兴业 / 光大 / 平安 / 华夏 / 广发 / 北京 / 南京）有真实标识路径，上海 / 宁波 / 江苏 / 其他银行用品牌色 + 银行大楼图形；支付宝 / 微信是 Ionicons 里的品牌标识；余额宝 / 余利宝 / 小荷包 / 蚂蚁财富 / 微信零钱通 / 腾讯理财通 / QQ钱包 / 抖音钱包 / 多多钱包用 `assets/account-icons/` 里的品牌图标。
+- 导出 CSV 走系统分享面板的文本消息，列固定为 `日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,货币,标签`（iCost 模板格式，金额一律正数，日期 `YYYY年MM月DD日 HH:mm:ss`）；导出 JSON 走缓存文件 + 分享（`expo-sharing`）。
 - 只支持 CNY 显示，多币种是 P1。
 - 未接后端，换机靠导出/导入 JSON。
 - 账单导入只支持 UTF-8 的 CSV：微信导出的 xlsx、支付宝 GBK 编码的 CSV 需要先转成 UTF-8 CSV。

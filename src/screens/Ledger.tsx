@@ -344,7 +344,7 @@ function PickerModal({
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
-        <Pressable style={{ flex: 1, backgroundColor: t.overlay }} onPress={onClose} />
+        <Pressable style={{ flex: 1 }} onPress={onClose} />
         <View
           style={{
             backgroundColor: t.card,

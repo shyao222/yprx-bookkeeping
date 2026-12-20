@@ -1,11 +1,13 @@
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
- * 记账用的日期选择器：白色日历面板，避开系统日期选择器的深色 / 大标题样式。
- * 固定白色（浅色）配色，深色主题下也是一张白纸，和「记账」弹层的白色表单呼应。
+ * 记账用的日期 / 时间选择器：白色日历面板，避开系统日期选择器的深色 / 大标题样式。
+ * 固定白色（浅色）配色，深色主题下也是一张白纸。点日期只改选中态，按「确定」才生效。
+ * showTime 为 true 时下面多一行时间，可再打开系统时间选择器。
  */
 const C = {
   sheet: '#FFFFFF',
@@ -15,6 +17,7 @@ const C = {
   accent: '#3B6EF5',
   soft: '#E9EFFE',
   muted: '#C9CDD4',
+  cancel: '#F0F1F4',
 };
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
@@ -25,6 +28,7 @@ export function CalendarSheet({
   onSelect,
   onClose,
   maxDate,
+  showTime,
 }: {
   visible: boolean;
   value: Date;
@@ -32,13 +36,20 @@ export function CalendarSheet({
   onClose: () => void;
   /** 最晚可选日期，默认今天 */
   maxDate?: Date;
+  /** 是否在日历下面显示时间（记账偏好开启「精确到分钟」时） */
+  showTime?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const [cursor, setCursor] = useState(() => new Date(value.getFullYear(), value.getMonth(), 1));
+  const [pending, setPending] = useState(() => new Date(value));
+  const [timeOpen, setTimeOpen] = useState(false);
 
   useEffect(() => {
-    if (visible) setCursor(new Date(value.getFullYear(), value.getMonth(), 1));
-    // 只在打开时对齐到当前选中月份
+    if (!visible) return;
+    setCursor(new Date(value.getFullYear(), value.getMonth(), 1));
+    setPending(new Date(value));
+    setTimeOpen(false);
+    // 只在打开时对齐到当前选中时间
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
@@ -59,20 +70,19 @@ export function CalendarSheet({
     return list;
   }, [year, month]);
 
-  const selectedKey = ymd(value);
+  const selectedKey = ymd(pending);
   const todayKey = ymd(today);
 
   const pick = (day: number) => {
-    const next = new Date(value);
-    next.setFullYear(year, month, day);
-    onSelect(next);
-    onClose();
+    setPending((prev) => {
+      const next = new Date(prev);
+      next.setFullYear(year, month, day);
+      return next;
+    });
   };
 
-  const pickToday = () => {
-    const next = new Date(value);
-    next.setFullYear(today.getFullYear(), today.getMonth(), today.getDate());
-    onSelect(next);
+  const confirm = () => {
+    onSelect(new Date(pending));
     onClose();
   };
 
@@ -80,22 +90,15 @@ export function CalendarSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="slide"
       statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.root}>
+        {/* 只负责点空白取消，不加暗色遮罩 */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
-          <View style={styles.top}>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <Text style={styles.cancel}>取消</Text>
-            </Pressable>
-            <Text style={styles.title}>选择日期</Text>
-            <Pressable onPress={pickToday} hitSlop={10}>
-              <Text style={styles.today}>今天</Text>
-            </Pressable>
-          </View>
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 14 }]}>
+          <View style={styles.handle} />
 
           <View style={styles.monthRow}>
             <View style={styles.arrows}>
@@ -177,8 +180,43 @@ export function CalendarSheet({
             })}
           </View>
 
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>只能选择今天及以前的日期</Text>
+          {showTime ? (
+            <View style={styles.timeRow}>
+              <Text style={styles.timeLabel}>时间</Text>
+              <Pressable onPress={() => setTimeOpen(true)} style={styles.timePill}>
+                <Text style={styles.timeText}>
+                  {pad2(pending.getHours())}:{pad2(pending.getMinutes())}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {timeOpen ? (
+            <DateTimePicker
+              value={pending}
+              mode="time"
+              display="default"
+              is24Hour
+              onChange={(event, picked) => {
+                if (Platform.OS !== 'ios') setTimeOpen(false);
+                if (event.type === 'set' && picked) {
+                  setPending((prev) => {
+                    const next = new Date(prev);
+                    next.setHours(picked.getHours(), picked.getMinutes(), 0, 0);
+                    return next;
+                  });
+                }
+              }}
+            />
+          ) : null}
+
+          <View style={styles.actions}>
+            <Pressable onPress={onClose} style={[styles.actionBtn, { backgroundColor: C.cancel }]}>
+              <Text style={styles.cancelText}>取消</Text>
+            </Pressable>
+            <Pressable onPress={confirm} style={[styles.actionBtn, { backgroundColor: C.accent }]}>
+              <Text style={styles.confirmText}>确定</Text>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -201,26 +239,28 @@ function startOfDay(d: Date): Date {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
     justifyContent: 'flex-end',
   },
   sheet: {
     backgroundColor: C.sheet,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingTop: 14,
+    paddingTop: 10,
     paddingHorizontal: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: -6 },
+    elevation: 18,
   },
-  top: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-    paddingBottom: 10,
+  handle: {
+    alignSelf: 'center',
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.line,
+    marginBottom: 6,
   },
-  cancel: { fontSize: 15, color: C.sub },
-  title: { fontSize: 16, fontWeight: '600', color: C.text },
-  today: { fontSize: 15, fontWeight: '600', color: C.accent },
   monthRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -248,13 +288,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  footer: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: C.line,
-    marginTop: 6,
-    paddingTop: 10,
-    paddingBottom: 2,
+  timeRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 4,
   },
-  footerText: { fontSize: 11, color: C.muted },
+  timeLabel: { fontSize: 15, color: C.text },
+  timePill: {
+    minWidth: 94,
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 19,
+    backgroundColor: C.cancel,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timeText: { fontSize: 15, fontWeight: '600', color: C.accent },
+  actions: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingTop: 12,
+    paddingHorizontal: 4,
+  },
+  actionBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelText: { fontSize: 15, fontWeight: '600', color: C.text },
+  confirmText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
 });

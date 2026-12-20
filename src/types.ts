@@ -1,5 +1,20 @@
 export type TxnType = 'expense' | 'income' | 'transfer';
-export type AccountType = 'cash' | 'debit' | 'credit' | 'alipay' | 'wechat' | 'other';
+export type AccountType =
+  | 'cash'
+  | 'debit'
+  | 'credit'
+  | 'alipay'
+  | 'wechat'
+  | 'yuebao'
+  | 'yulibao'
+  | 'xiaohebao'
+  | 'mayi'
+  | 'wechat_lqt'
+  | 'tencent_lct'
+  | 'qq'
+  | 'douyin'
+  | 'pdd'
+  | 'other';
 /** 自动备份间隔 */
 export type BackupEvery = 'day' | 'week' | 'month';
 /** 记账时间精度：只记日期 / 精确到分钟 */
@@ -75,7 +90,7 @@ export interface Settings {
 }
 
 export interface AppData {
-  version: 7;
+  version: 8;
   settings: Settings;
   categories: Category[];
   accounts: Account[];

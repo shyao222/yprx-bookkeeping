@@ -1,5 +1,8 @@
-import { bankById } from './banks';
-import { Account, AccountType, AppData, Category, Txn } from './types';
+import { accountTypeLabel } from './accountTypes.ts';
+import { bankById } from './banks.ts';
+import type { Account, AppData, Category, Txn } from './types.ts';
+
+export { accountTypeLabel };
 
 export const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
 
@@ -215,23 +218,6 @@ export function accountName(data: AppData, id?: string): string {
   return data.accounts.find((a) => a.id === id)?.name ?? '未知账户';
 }
 
-export function accountTypeLabel(type: AccountType): string {
-  switch (type) {
-    case 'cash':
-      return '现金';
-    case 'credit':
-      return '信用卡';
-    case 'debit':
-      return '储蓄卡';
-    case 'alipay':
-      return '支付宝';
-    case 'wechat':
-      return '微信';
-    default:
-      return '其他';
-  }
-}
-
 /** "招商银行 · 储蓄卡" / "支付宝" */
 export function accountSubtitle(a: Account): string {
   const bank = bankById(a.bank);
@@ -251,21 +237,52 @@ function csvCell(v: string): string {
   return `"${v.replace(/"/g, '""')}"`;
 }
 
+/** 导出用的日期："2011年01月11日 12:00:00"（和 iCost 模板一致） */
+function csvDate(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}年${pad2(d.getMonth() + 1)}月${pad2(d.getDate())}日 ${pad2(
+    d.getHours(),
+  )}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/**
+ * 导出 CSV，列顺序与 iCost 模板一致：
+ * 日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,货币,标签
+ * 金额一律正数（收支方向由「类型」表达），转账写账户2。
+ */
 export function toCSV(data: AppData): string {
-  const lines = ['日期,类型,分类,账户,金额,备注'];
+  const lines = ['日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,货币,标签'];
   const sorted = [...data.txns].sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : 1));
   for (const t of sorted) {
-    const d = new Date(t.occurredAt);
     const type = t.type === 'expense' ? '支出' : t.type === 'income' ? '收入' : '转账';
-    const amount = t.type === 'expense' ? -t.amount : t.amount;
+    let rootName = '';
+    let childName = '';
+    if (t.type === 'transfer') {
+      // iCost 模板里转账也带一个「其他」一级分类，二级留空
+      rootName = '其他';
+    } else if (t.categoryId) {
+      const cat = categoryById(data, t.categoryId);
+      if (cat) {
+        if (cat.parentId) {
+          rootName = categoryById(data, cat.parentId)?.name ?? '';
+          childName = cat.name;
+        } else {
+          rootName = cat.name;
+        }
+      }
+    }
     lines.push(
       [
-        `${ymd(d)} ${timeOf(t.occurredAt)}`,
-        type,
-        csvCell(categoryLabel(data, t.categoryId)),
+        csvCell(csvDate(t.occurredAt)),
+        csvCell(type),
+        (t.amount / 100).toFixed(2),
+        csvCell(rootName),
+        csvCell(childName),
         csvCell(accountName(data, t.accountId)),
-        (amount / 100).toFixed(2),
+        csvCell(t.type === 'transfer' ? accountName(data, t.toAccountId) : ''),
         csvCell(t.note),
+        csvCell(data.settings.currency || 'CNY'),
+        csvCell(''),
       ].join(','),
     );
   }

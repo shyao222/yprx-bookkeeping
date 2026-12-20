@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { createContext, useContext, useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, View, ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from './store';
 import { light, radius, space, Theme } from './theme';
@@ -12,22 +12,26 @@ export const useTheme = () => useContext(ThemeCtx);
 export const ThemeProvider = ThemeCtx.Provider;
 
 /**
- * 页面进入动画：Tab 之间淡入上移，子页面从右侧滑入。
+ * 页面进入动画：
+ * - slide：子页面从右侧滑入（进入下一级）
+ * - back：返回上一级时从左侧滑回
+ * - fade：Tab 之间淡入上移
  * 用原生 driver，列表滚动时也不掉帧。
  */
 export function PageTransition({
   children,
-  mode = 'slide',
+  mode = 'fade',
 }: {
   children: React.ReactNode;
-  mode?: 'slide' | 'fade';
+  mode?: 'slide' | 'back' | 'fade';
 }) {
   const v = useRef(new Animated.Value(0)).current;
+  const { width } = useWindowDimensions();
   useEffect(() => {
     v.setValue(0);
     const anim = Animated.timing(v, {
       toValue: 1,
-      duration: mode === 'slide' ? 240 : 190,
+      duration: mode === 'fade' ? 190 : 260,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
@@ -39,18 +43,21 @@ export function PageTransition({
     <Animated.View
       style={{
         flex: 1,
-        opacity: v,
+        opacity: mode === 'fade' ? v : 1,
         transform: [
           {
             translateX: v.interpolate({
               inputRange: [0, 1],
-              outputRange: [mode === 'slide' ? 22 : 0, 0],
+              outputRange: [
+                mode === 'slide' ? width : mode === 'back' ? -width * 0.55 : 0,
+                0,
+              ],
             }),
           },
           {
             translateY: v.interpolate({
               inputRange: [0, 1],
-              outputRange: [mode === 'slide' ? 0 : 10, 0],
+              outputRange: [mode === 'fade' ? 10 : 0, 0],
             }),
           },
         ],

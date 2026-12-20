@@ -287,7 +287,7 @@ export function AccountDetailScreen({
         onRequestClose={closeActions}
         statusBarTranslucent
       >
-        <View style={{ flex: 1, backgroundColor: t.overlay, justifyContent: 'flex-end' }}>
+        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
           <Pressable style={{ flex: 1 }} onPress={closeActions} />
           <View
             style={{

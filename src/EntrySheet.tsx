@@ -1,6 +1,5 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -29,11 +28,9 @@ import {
   balances,
   centsToText,
   childrenOf,
-  fullDateLabel,
   money,
   parseAmount,
   timeOf,
-  weekdayLabel,
 } from './utils';
 
 type Props = {
@@ -43,6 +40,11 @@ type Props = {
   onDeleted?: (t: Txn) => void;
 };
 
+/**
+ * 记一笔 / 编辑。布局参考 iCost：
+ * 顶部类型切换 → 一级分类图标 → 二级分类图标网格 → 账户 → 金额 + 日期/备注 → 数字键盘。
+ * 分类仍是两级：一级分类是横向图标行，点开后在卡片里显示二级图标。
+ */
 export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -52,16 +54,14 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   const [amount, setAmount] = useState('');
   const [parentId, setParentId] = useState<string | undefined>();
   const [categoryId, setCategoryId] = useState<string | undefined>();
-  const [showParents, setShowParents] = useState(true);
   const [accountId, setAccountId] = useState<string | undefined>();
   const [toAccountId, setToAccountId] = useState<string | undefined>();
   const [note, setNote] = useState('');
   const [date, setDate] = useState(new Date());
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [timeOpen, setTimeOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [catsOpen, setCatsOpen] = useState(false);
-  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [noteFocused, setNoteFocused] = useState(false);
 
   const precise = data.settings.timePrecision === 'minute';
   const accounts = useMemo(() => {
@@ -106,17 +106,10 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       setCategoryId((prev) =>
         prev && kids.some((k) => k.id === prev) ? prev : undefined,
       );
-      setShowParents(false);
     } else {
       // 没有二级分类的一级分类，自身就是可选项
       setCategoryId(p.id);
-      setShowParents(true);
     }
-  };
-
-  const backToParents = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setShowParents(true);
   };
 
   // 分类管理里把选中的分类删掉 / 归档后，回到一级图标重新选
@@ -125,9 +118,13 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     const cat = data.categories.find((c) => c.id === categoryId);
     if (cat && !cat.archived) return;
     setCategoryId(undefined);
-    setParentId(undefined);
-    setShowParents(true);
   }, [data.categories, categoryId, visible, type]);
+
+  // Android 用返回键收起键盘时不一定触发 onBlur：监听键盘收起，确保数字键盘和分类区回来
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => setNoteFocused(false));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -145,25 +142,21 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
         : undefined;
     // 只允许落在叶子分类：一级分类本身有二级分类时，先不选中，等用户点进去选小类
     const leaf = cat && (!!cat.parentId || childrenOf(data, cat.id).length === 0);
+    const roots = list.filter((c) => !c.parentId).sort((a, b) => a.sort - b.sort);
 
     setType(txn?.type ?? 'expense');
     setAmount(txn ? centsToText(txn.amount) : '');
     setCategoryId(leaf ? cat?.id : undefined);
-    setParentId(cat?.parentId ?? cat?.id);
-    // 记账界面默认先展示一级图标；上次用的小类仍然保留在 categoryId 里
-    setShowParents(true);
+    // 默认落在上次用的分类 / 第一个一级分类，直接显示它的二级图标
+    setParentId(cat ? cat.parentId ?? cat.id : roots[0]?.id);
     setAccountId(initialAcc);
     setToAccountId(txn?.toAccountId ?? accounts[1]?.id ?? firstAcc);
     setNote(txn?.note ?? '');
     setDate(txn ? new Date(txn.occurredAt) : new Date());
     setCalendarOpen(false);
-    setTimeOpen(false);
     setPrefsOpen(false);
     setCatsOpen(false);
-    if (!txn) {
-      const timer = setTimeout(() => inputRef.current?.focus(), 260);
-      return () => clearTimeout(timer);
-    }
+    setNoteFocused(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, txn?.id]);
 
@@ -171,16 +164,20 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setType(next);
     if (next === 'transfer') {
+      setCategoryId(undefined);
       if (!accountId) setAccountId(accounts[0]?.id);
       if (!toAccountId || toAccountId === accountId) {
         setToAccountId(accounts.find((a) => a.id !== accountId)?.id ?? accounts[0]?.id);
       }
       return;
     }
-    // 换类型后重新展示一级图标，不沿用上一个类型的分类
-    setParentId(undefined);
+    // 换类型后回到该类型的第一个一级分类，不沿用上一个类型的分类
+    const kind = next === 'income' ? 'income' : 'expense';
+    const roots = data.categories
+      .filter((c) => c.type === kind && !c.parentId && !c.archived)
+      .sort((a, b) => a.sort - b.sort);
+    setParentId(roots[0]?.id);
     setCategoryId(undefined);
-    setShowParents(true);
   };
 
   const cents = parseAmount(amount);
@@ -189,23 +186,13 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     : undefined;
   const catOk =
     !!selectedCat && (!!selectedCat.parentId || childrenOf(data, selectedCat.id).length === 0);
-  const selectedParent = selectedCat?.parentId
-    ? data.categories.find((c) => c.id === selectedCat.parentId)
-    : undefined;
-  const selectedLabel = selectedCat
-    ? selectedCat.parentId
-      ? `${selectedParent?.name ?? ''}·${selectedCat.name}`
-      : selectedCat.name
-    : undefined;
   const accountOk = !!accountId && accounts.some((a) => a.id === accountId);
   const toAccountOk = !!toAccountId && accounts.some((a) => a.id === toAccountId);
   const valid =
     cents > 0 &&
-    (type === 'transfer'
-      ? accountOk && toAccountOk && accountId !== toAccountId
-      : catOk && accountOk);
+    (type === 'transfer' ? accountOk && toAccountOk && accountId !== toAccountId : catOk && accountOk);
 
-  const submit = () => {
+  const submit = (keepOpen = false) => {
     if (!valid) return;
     const payload = {
       type,
@@ -218,6 +205,14 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     };
     if (txn) updateTxn(txn.id, payload);
     else addTxn(payload);
+    if (keepOpen && !txn) {
+      // 保存再记：保留类型、分类、账户、日期，只清空金额和备注
+      setAmount('');
+      setNote('');
+      Keyboard.dismiss();
+      setNoteFocused(false);
+      return;
+    }
     onClose();
   };
 
@@ -236,6 +231,43 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       },
     ]);
   };
+
+  const pressKey = (key: string) => {
+    Keyboard.dismiss();
+    setNoteFocused(false);
+    setAmount((prev) => {
+      if (key === '.') {
+        if (prev.includes('.')) return prev;
+        return prev === '' ? '0.' : `${prev}.`;
+      }
+      if (prev.includes('.')) {
+        const dec = prev.split('.')[1] ?? '';
+        if (dec.length >= 2) return prev;
+        return prev + key;
+      }
+      if (prev === '0') return key;
+      if (prev.length >= 9) return prev;
+      return prev + key;
+    });
+  };
+
+  const backspace = () => {
+    Keyboard.dismiss();
+    setNoteFocused(false);
+    setAmount((prev) => prev.slice(0, -1));
+  };
+
+  const clearAmount = () => {
+    Keyboard.dismiss();
+    setNoteFocused(false);
+    setAmount('');
+  };
+
+  const shownAmount = amount || '0.00';
+  const accent =
+    type === 'expense' ? t.expense : type === 'income' ? t.income : t.primary;
+  const dateText = `${date.getMonth() + 1}月${date.getDate()}日`;
+  const dateLabel = precise ? `${dateText} ${timeOf(date.toISOString())}` : dateText;
 
   return (
     <Modal
@@ -257,236 +289,183 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       <View style={{ flex: 1, backgroundColor: t.bg }}>
         <View style={{ flex: 1, paddingTop: insets.top }}>
           <View style={styles.header}>
-          <Pressable onPress={onClose} hitSlop={12} style={{ width: 70 }}>
-            <Text style={{ fontSize: 15, color: t.sub }}>取消</Text>
-          </Pressable>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>{txn ? '编辑' : '记一笔'}</Text>
-          <View style={styles.headerRight}>
+            <Pressable
+              onPress={onClose}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="关闭记账"
+              style={[styles.headerBtn, { backgroundColor: t.card2 }]}
+            >
+              <Ionicons name="close" size={23} color={t.text} />
+            </Pressable>
+            <Segmented
+              value={type}
+              onChange={changeType}
+              style={{ flex: 1, marginHorizontal: 10 }}
+              options={[
+                { value: 'expense', label: '支出' },
+                { value: 'income', label: '收入' },
+                { value: 'transfer', label: '转账' },
+              ]}
+            />
             <Pressable
               onPress={() => {
                 Keyboard.dismiss();
+                setNoteFocused(false);
                 setPrefsOpen(true);
               }}
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="记账偏好设置"
+              style={[styles.headerBtn, { backgroundColor: t.card2 }]}
             >
-              <Ionicons name="settings-outline" size={21} color={t.sub} />
-            </Pressable>
-            <Pressable onPress={submit} disabled={!valid} hitSlop={12}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: valid ? t.primary : t.sub }}>保存</Text>
+              <Ionicons name="settings-outline" size={21} color={t.text} />
             </Pressable>
           </View>
-        </View>
 
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
-          >
-            <View style={{ paddingHorizontal: space.lg, marginTop: 6 }}>
-              <Segmented
-                value={type}
-                onChange={changeType}
-                options={[
-                  { value: 'expense', label: '支出' },
-                  { value: 'income', label: '收入' },
-                  { value: 'transfer', label: '转账' },
-                ]}
-              />
-            </View>
-
-            <View style={styles.amountRow}>
-              <Text style={{ fontSize: 26, fontWeight: '600', color: t.text, marginRight: 4 }}>¥</Text>
-              <TextInput
-                ref={inputRef}
-                value={amount}
-                onChangeText={setAmount}
-                placeholder="0.00"
-                placeholderTextColor={t.line}
-                keyboardType="decimal-pad"
-                style={{ flex: 1, fontSize: 34, fontWeight: '600', color: t.text, padding: 0 }}
-              />
-            </View>
-
-            {type === 'transfer' ? (
-              <View style={{ paddingHorizontal: space.lg, marginTop: 16 }}>
-                <Text style={styles.label}>从</Text>
-                <AccountPicker
-                  accounts={accounts}
-                  value={accountId}
-                  onChange={setAccountId}
-                  balanceOf={(id) => bal[id] ?? 0}
-                />
-                <View style={{ height: 12 }} />
-                <Text style={styles.label}>到</Text>
-                <AccountPicker
-                  accounts={accounts.filter((a) => a.id !== accountId)}
-                  value={toAccountId}
-                  onChange={setToAccountId}
-                  balanceOf={(id) => bal[id] ?? 0}
-                />
-              </View>
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            {noteFocused ? null : type === 'transfer' ? (
+              <ScrollView
+                style={{ flex: 1 }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: 8 }}
+              >
+                <View style={{ paddingHorizontal: space.lg, marginTop: 8 }}>
+                  <Text style={styles.label}>转出账户</Text>
+                  <AccountPicker
+                    accounts={accounts}
+                    value={accountId}
+                    onChange={setAccountId}
+                    balanceOf={(id) => bal[id] ?? 0}
+                  />
+                  <Text style={[styles.label, { marginTop: 12 }]}>转入账户</Text>
+                  <AccountPicker
+                    accounts={accounts.filter((a) => a.id !== accountId)}
+                    value={toAccountId}
+                    onChange={setToAccountId}
+                    balanceOf={(id) => bal[id] ?? 0}
+                  />
+                </View>
+              </ScrollView>
             ) : (
-              <View style={{ marginTop: 8 }}>
-                <View style={styles.sectionHead}>
-                  <Text style={styles.label}>分类</Text>
-                  <Text style={styles.hint} numberOfLines={1}>
-                    {showParents
-                      ? selectedLabel
-                        ? `已选 ${selectedLabel}`
-                        : parents.length
-                          ? '先选一级分类'
-                          : '还没有分类'
-                      : '再选二级分类'}
+              <View style={{ flex: 1 }}>
+                {parents.length ? (
+                  <PrimaryCategoryRow
+                    items={parents}
+                    selectedId={parentId}
+                    onPress={pickParent}
+                  />
+                ) : (
+                  <Text style={styles.noCategory}>
+                    还没有分类，去右上角齿轮 → 分类管理添加
                   </Text>
+                )}
+
+                <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={{ paddingBottom: 6 }}
+                  >
+                    {gridItems.length ? (
+                      <CategoryGrid
+                        items={gridItems}
+                        selectedId={categoryId}
+                        onPress={(c) => {
+                          Keyboard.dismiss();
+                          setNoteFocused(false);
+                          setCategoryId(c.id);
+                        }}
+                      />
+                    ) : (
+                      <Text style={{ textAlign: 'center', color: t.sub, fontSize: 13, paddingVertical: 22 }}>
+                        {parents.length ? '点上面的分类选择二级分类' : '先添加分类'}
+                      </Text>
+                    )}
+                  </ScrollView>
                 </View>
 
-                {showParents || !parent ? (
-                  parents.length ? (
-                    <CategoryGrid
-                      items={parents}
-                      selectedId={selectedCat ? parentId : undefined}
-                      onPress={pickParent}
-                    />
-                  ) : (
-                    <Text
-                      style={{
-                        color: t.sub,
-                        fontSize: 13,
-                        textAlign: 'center',
-                        paddingVertical: 24,
-                        paddingHorizontal: 24,
-                      }}
-                    >
-                      还没有分类，去右上角「记账偏好 → 分类管理」添加
-                    </Text>
-                  )
-                ) : (
-                  <View>
-                    <Pressable onPress={backToParents} style={styles.crumb}>
-                      <Ionicons name="chevron-back" size={15} color={t.sub} />
-                      <RoundIcon
-                        name={parent.icon as any}
-                        color={parent.color}
-                        size={22}
-                        iconSize={12}
-                      />
-                      <Text style={{ fontSize: 13, fontWeight: '600', color: t.text, marginLeft: 5 }}>
-                        {parent.name}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: t.sub, marginLeft: 6 }}>切换一级</Text>
-                    </Pressable>
-                    <CategoryGrid
-                      items={gridItems}
-                      selectedId={categoryId}
-                      onPress={(c) => setCategoryId(c.id)}
-                    />
-                  </View>
-                )}
+                <View style={{ paddingHorizontal: space.lg, marginTop: 10 }}>
+                  <Text style={styles.label}>账户</Text>
+                  <AccountPicker
+                    accounts={accounts}
+                    value={accountId}
+                    onChange={setAccountId}
+                    balanceOf={(id) => bal[id] ?? 0}
+                  />
+                </View>
               </View>
             )}
 
-            {type !== 'transfer' ? (
-              <View style={{ marginTop: 10, paddingHorizontal: space.lg }}>
-                <Text style={styles.label}>账户</Text>
-                <AccountPicker
-                  accounts={accounts}
-                  value={accountId}
-                  onChange={setAccountId}
-                  balanceOf={(id) => bal[id] ?? 0}
-                />
+            <View style={[styles.amountCard, { backgroundColor: t.card }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                <Text style={{ fontSize: 22, fontWeight: '700', color: accent, marginRight: 3 }}>¥</Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 38,
+                    fontWeight: '700',
+                    color: accent,
+                    letterSpacing: -0.5,
+                  }}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {shownAmount}
+                </Text>
               </View>
-            ) : null}
-
-            <View style={{ marginTop: 16, paddingHorizontal: space.lg }}>
-              <Text style={styles.label}>日期</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={styles.amountMeta}>
                 <Pressable
                   onPress={() => {
                     Keyboard.dismiss();
+                    setNoteFocused(false);
                     setCalendarOpen(true);
                   }}
-                  style={[styles.dateBtn, { backgroundColor: t.card2, flex: 1 }]}
+                  style={styles.dateBtn}
                 >
-                  <Ionicons name="calendar-outline" size={18} color={t.primary} />
-                  <View style={{ marginLeft: 9 }}>
-                    <Text
-                      style={{ fontSize: 15, color: t.text, fontWeight: '500' }}
-                      numberOfLines={1}
-                    >
-                      {fullDateLabel(date)}
-                    </Text>
-                    <Text style={{ fontSize: 11, color: t.sub, marginTop: 1 }}>{weekdayLabel(date)}</Text>
-                  </View>
+                  <Ionicons name="time-outline" size={16} color={t.sub} />
+                  <Text style={{ fontSize: 13, color: t.sub, marginLeft: 5 }}>{dateLabel}</Text>
                 </Pressable>
-                {precise ? (
-                  <Pressable
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setTimeOpen(true);
-                    }}
-                    style={[styles.timeBtn, { backgroundColor: t.card2 }]}
-                  >
-                    <Ionicons name="time-outline" size={17} color={t.primary} />
-                    <Text style={{ fontSize: 15, fontWeight: '600', color: t.text }}>
-                      {timeOf(date.toISOString())}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              {timeOpen ? (
-                <DateTimePicker
-                  value={date}
-                  mode="time"
-                  display="default"
-                  is24Hour
-                  onChange={(event, picked) => {
-                    setTimeOpen(false);
-                    if (event.type === 'set' && picked) {
-                      setDate(
-                        new Date(
-                          date.getFullYear(),
-                          date.getMonth(),
-                          date.getDate(),
-                          picked.getHours(),
-                          picked.getMinutes(),
-                        ),
-                      );
-                    }
+                <TextInput
+                  value={note}
+                  onChangeText={setNote}
+                  placeholder="点击填写备注"
+                  placeholderTextColor={t.sub}
+                  maxLength={60}
+                  returnKeyType="done"
+                  blurOnSubmit
+                  onFocus={() => setNoteFocused(true)}
+                  onBlur={() => setNoteFocused(false)}
+                  onSubmitEditing={() => {
+                    Keyboard.dismiss();
+                    setNoteFocused(false);
                   }}
+                  style={{ flex: 1, marginLeft: 12, fontSize: 14, color: t.text, paddingVertical: 0 }}
                 />
-              ) : null}
-            </View>
-
-            <View style={{ marginTop: 16, paddingHorizontal: space.lg }}>
-              <Text style={styles.label}>备注</Text>
-              <TextInput
-                value={note}
-                onChangeText={setNote}
-                placeholder="选填"
-                placeholderTextColor={t.sub}
-                maxLength={60}
-                style={[styles.noteInput, { backgroundColor: t.card2, color: t.text }]}
-              />
-            </View>
-
-            {txn ? (
-              <View style={{ paddingHorizontal: space.lg, marginTop: 24 }}>
-                <Pressable onPress={remove} style={styles.deleteBtn}>
-                  <Ionicons name="trash-outline" size={17} color={t.danger} />
-                  <Text style={{ color: t.danger, fontSize: 15 }}>删除这笔记录</Text>
-                </Pressable>
               </View>
+            </View>
+
+            {!noteFocused ? (
+              <Keypad
+                editing={!!txn}
+                accent={accent}
+                canSave={valid}
+                bottomInset={insets.bottom}
+                onKey={pressKey}
+                onBackspace={backspace}
+                onClear={clearAmount}
+                onSaveNext={() => submit(true)}
+                onDone={() => submit(false)}
+                onDelete={remove}
+              />
             ) : null}
-          </ScrollView>
-        </KeyboardAvoidingView>
+          </KeyboardAvoidingView>
         </View>
 
         <CalendarSheet
           visible={calendarOpen}
           value={date}
+          showTime={precise}
           onClose={() => setCalendarOpen(false)}
           onSelect={setDate}
         />
@@ -494,10 +473,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
         {/* 偏好设置做成弹层，避免关掉记账界面丢掉已填内容 */}
         {prefsOpen ? (
           <View style={[StyleSheet.absoluteFill, { zIndex: 20, elevation: 20 }]}>
-            <Pressable
-              style={[StyleSheet.absoluteFill, { backgroundColor: t.overlay }]}
-              onPress={() => setPrefsOpen(false)}
-            />
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setPrefsOpen(false)} />
             <View
               style={{
                 position: 'absolute',
@@ -534,6 +510,68 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
         ) : null}
       </View>
     </Modal>
+  );
+}
+
+function PrimaryCategoryRow({
+  items,
+  selectedId,
+  onPress,
+}: {
+  items: Category[];
+  selectedId?: string;
+  onPress: (c: Category) => void;
+}) {
+  const t = useTheme();
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 8, gap: 8 }}
+    >
+      {items.map((c) => {
+        const active = c.id === selectedId;
+        return (
+          <Pressable
+            key={c.id}
+            onPress={() => {
+              Keyboard.dismiss();
+              onPress(c);
+            }}
+            style={{ width: 58, alignItems: 'center' }}
+          >
+            <View
+              style={{
+                width: 46,
+                height: 46,
+                borderRadius: 23,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: active ? c.color : t.card,
+              }}
+            >
+              <Ionicons
+                name={c.icon as any}
+                size={23}
+                color={active ? '#FFFFFF' : c.color}
+              />
+            </View>
+            <Text
+              style={{
+                fontSize: 11,
+                marginTop: 5,
+                color: active ? t.text : t.sub,
+                fontWeight: active ? '600' : '400',
+              }}
+              numberOfLines={1}
+            >
+              {c.name}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -588,6 +626,121 @@ function CategoryGrid({
   );
 }
 
+/** 数字键盘：4 列布局，和 iCost 的记账键盘一致 */
+function Keypad({
+  editing,
+  accent,
+  canSave,
+  bottomInset,
+  onKey,
+  onBackspace,
+  onClear,
+  onSaveNext,
+  onDone,
+  onDelete,
+}: {
+  editing: boolean;
+  accent: string;
+  canSave: boolean;
+  bottomInset: number;
+  onKey: (key: string) => void;
+  onBackspace: () => void;
+  onClear: () => void;
+  onSaveNext: () => void;
+  onDone: () => void;
+  onDelete: () => void;
+}) {
+  const t = useTheme();
+  const bottom = Math.max(bottomInset, 10);
+  return (
+    <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: bottom, gap: 8 }}>
+      <View style={styles.keyRow}>
+        {['1', '2', '3'].map((k) => (
+          <KeyButton key={k} label={k} onPress={() => onKey(k)} />
+        ))}
+        <KeyButton icon="backspace-outline" onPress={onBackspace} />
+      </View>
+      <View style={styles.keyRow}>
+        {['4', '5', '6'].map((k) => (
+          <KeyButton key={k} label={k} onPress={() => onKey(k)} />
+        ))}
+        <KeyButton label="清空" small onPress={onClear} />
+      </View>
+      <View style={styles.keyRow}>
+        {['7', '8', '9'].map((k) => (
+          <KeyButton key={k} label={k} onPress={() => onKey(k)} />
+        ))}
+        {editing ? (
+          <KeyButton label="删除" small danger onPress={onDelete} />
+        ) : (
+          <KeyButton label="保存再记" small onPress={onSaveNext} />
+        )}
+      </View>
+      <View style={styles.keyRow}>
+        <KeyButton label="." onPress={() => onKey('.')} />
+        <KeyButton label="0" onPress={() => onKey('0')} />
+        <Pressable
+          onPress={onDone}
+          disabled={!canSave}
+          accessibilityRole="button"
+          accessibilityLabel={editing ? '保存' : '完成'}
+          style={({ pressed }) => [
+            styles.key,
+            {
+              flex: 2,
+              backgroundColor: accent,
+              opacity: !canSave ? 0.45 : pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <Text style={{ fontSize: 17, fontWeight: '700', color: '#FFFFFF' }}>
+            {editing ? '保存' : '完成'}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function KeyButton({
+  label,
+  icon,
+  small,
+  danger,
+  onPress,
+}: {
+  label?: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  small?: boolean;
+  danger?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.key,
+        { backgroundColor: t.card, opacity: pressed ? 0.65 : 1 },
+      ]}
+    >
+      {icon ? (
+        <Ionicons name={icon} size={22} color={t.text} />
+      ) : (
+        <Text
+          style={{
+            fontSize: small ? 13 : 24,
+            fontWeight: small ? '500' : '600',
+            color: danger ? t.danger : t.text,
+          }}
+        >
+          {label}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
 /** 账户按钮 + 上下滚动的账户选择弹层 */
 function AccountPicker({
   accounts,
@@ -612,22 +765,22 @@ function AccountPicker({
           Keyboard.dismiss();
           setOpen(true);
         }}
-        style={[styles.accountBtn, { backgroundColor: t.card2 }]}
+        style={[styles.accountBtn, { backgroundColor: t.card }]}
       >
         {current ? (
-          <AccountAvatar type={current.type} bankId={current.bank} size={32} />
+          <AccountAvatar type={current.type} bankId={current.bank} size={30} />
         ) : (
           <View
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: 10,
+              width: 30,
+              height: 30,
+              borderRadius: 9,
               backgroundColor: t.line,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Ionicons name="wallet-outline" size={17} color={t.sub} />
+            <Ionicons name="wallet-outline" size={16} color={t.sub} />
           </View>
         )}
         <View style={{ flex: 1, marginLeft: 10 }}>
@@ -645,7 +798,7 @@ function AccountPicker({
       </Pressable>
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: t.overlay, justifyContent: 'flex-end' }}>
+        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
           <Pressable style={{ flex: 1 }} onPress={() => setOpen(false)} />
           <View
             style={{
@@ -715,58 +868,47 @@ function AccountPicker({
 
 const styles = StyleSheet.create({
   header: {
-    height: 52,
+    height: 54,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-  },
-  headerRight: {
-    width: 70,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 14,
-  },
-  amountRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingTop: 12,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#00000012',
-    marginHorizontal: space.lg,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
+    paddingHorizontal: 12,
     marginBottom: 2,
-    marginTop: 4,
   },
-  hint: { fontSize: 11, color: '#8A8F98' },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  label: {
+    fontSize: 12,
+    color: '#8A8F98',
+    marginBottom: 6,
+  },
+  noCategory: {
+    color: '#8A8F98',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 24,
+    paddingHorizontal: 24,
+  },
+  secondaryCard: {
+    marginHorizontal: 12,
+    marginTop: 2,
+    borderRadius: radius.lg,
+    paddingVertical: 4,
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: space.sm,
-    marginTop: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
   },
   catCell: {
-    width: '16.66%',
+    width: '20%',
     alignItems: 'center',
-    paddingVertical: 5,
-  },
-  crumb: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    marginLeft: space.lg,
-    marginTop: 2,
-    marginBottom: 4,
-    paddingVertical: 4,
-    paddingRight: 8,
+    paddingVertical: 6,
   },
   accountBtn: {
     height: 52,
@@ -775,40 +917,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  label: {
-    fontSize: 12,
-    color: '#8A8F98',
-    marginBottom: 8,
+  amountCard: {
+    marginHorizontal: 12,
+    marginTop: 6,
+    borderRadius: radius.lg,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  amountMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 6,
   },
   dateBtn: {
-    height: 54,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: 4,
   },
-  timeBtn: {
-    height: 54,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
+  keyRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  noteInput: {
-    height: 44,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    fontSize: 15,
-  },
-  deleteBtn: {
-    height: 46,
-    borderRadius: radius.md,
+  key: {
+    flex: 1,
+    height: 50,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 6,
-    backgroundColor: '#E8504A14',
   },
   prefsHead: {
     flexDirection: 'row',

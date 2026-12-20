@@ -1,9 +1,12 @@
 // 这里用带扩展名的相对导入：scripts/test-import.ts 由 node 直接跑，
 // node 的 ESM 解析不会像 Metro 那样自动补 .ts。
+import { suggestAccountType } from '../accountTypes.ts';
 import { bankMatch } from '../banks.ts';
 import { COLOR_CHOICES, childIcon, newId, seedCategoryMeta } from '../seed.ts';
-import type { Account, AccountType, AppData, Category } from '../types';
+import type { Account, AppData, Category } from '../types';
 import type { DraftTxn } from './csv';
+
+export { suggestAccountType };
 
 /**
  * 导入时的实体补全：账单里出现、本地没有的账户和分类，按名字自动创建。
@@ -19,20 +22,6 @@ export function splitCategoryPath(text: string): string[] {
     .map((s) => s.trim())
     .filter(Boolean);
   return parts.length ? parts : [text.trim()];
-}
-
-const ACCOUNT_RULES: [RegExp, AccountType][] = [
-  [/微信|wechat|零钱/i, 'wechat'],
-  [/支付宝|alipay/i, 'alipay'],
-  [/信用卡|贷记卡|花呗|白条|credit/i, 'credit'],
-  [/银行|储蓄|借记卡|工资卡|debit|卡$/i, 'debit'],
-  [/现金|钱包|cash/i, 'cash'],
-];
-
-/** 从账户名猜一个账户类型，猜不到就算「其他」 */
-export function suggestAccountType(name: string): AccountType {
-  for (const [re, type] of ACCOUNT_RULES) if (re.test(name)) return type;
-  return 'other';
 }
 
 export type EntityPlan = {

@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { suggestAccountType } from './accountTypes';
 import { Account, AppData, BackupEvery, Category, ImportBatch, Settings, Txn } from './types';
 import { newId, childIcon, seedChildrenFor, seedData } from './seed';
 import type { DraftTxn } from './import/csv';
@@ -79,13 +80,21 @@ function refreshChildIcons(data: AppData) {
   });
 }
 
+/** v7 → v8：按账户名补上余额宝 / 微信零钱通等更细的账户类型，让图标能对上 */
+function refreshAccountTypes(data: AppData) {
+  data.accounts = data.accounts.map((a) => {
+    const guessed = suggestAccountType(a.name);
+    return guessed !== 'other' && guessed !== a.type ? { ...a, type: guessed } : a;
+  });
+}
+
 function migrate(raw: any): AppData {
   const base = seedData();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.txns)) return base;
   const accountList: any[] =
     Array.isArray(raw.accounts) && raw.accounts.length ? raw.accounts : base.accounts;
   const data: AppData = {
-    version: 7,
+    version: 8,
     settings: {
       ...base.settings,
       ...(raw.settings ?? {}),
@@ -111,6 +120,8 @@ function migrate(raw: any): AppData {
   // v4 → v5：账户多了可选的 bank 字段
   // v5 → v6：设置多了 backup（自动备份开关 / 间隔），老数据用默认值
   // v6 → v7：账户多了 archived（归档）字段，设置多了 timePrecision
+  // v7 → v8：账户类型细分（余额宝 / 余利宝 / 微信零钱通等），按账户名补类型
+  if (from < 8) refreshAccountTypes(data);
   return data;
 }
 

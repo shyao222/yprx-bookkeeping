@@ -1,5 +1,6 @@
 import { buildDrafts, detectMapping, detectSource, findHeader, headerLabels, parseCSV } from '../src/import/csv.ts';
 import { planEntities, splitCategoryPath, suggestAccountType } from '../src/import/entities.ts';
+import { toCSV } from '../src/utils.ts';
 import type { AppData } from '../src/types.ts';
 
 function dataWith(txns: AppData['txns'] = []): AppData {
@@ -14,7 +15,7 @@ function dataWith(txns: AppData['txns'] = []): AppData {
     { id: 'a_alipay', name: '支付宝', type: 'alipay' as const, initialBalance: 0, hidden: false, sort: 1 },
     { id: 'a_cash', name: '现金', type: 'cash' as const, initialBalance: 0, hidden: false, sort: 2 },
   ];
-  return { version: 7, settings: { theme: 'system', currency: 'CNY', timePrecision: 'day' as const, backup: { auto: true, every: 'day' as const } }, categories: cats, accounts, txns, imports: [] };
+  return { version: 8, settings: { theme: 'system', currency: 'CNY', timePrecision: 'day' as const, backup: { auto: true, every: 'day' as const } }, categories: cats, accounts, txns, imports: [] };
 }
 
 let failed = 0;
@@ -250,6 +251,70 @@ function check(name: string, ok: boolean, extra?: unknown) {
   check('helper/type-credit', suggestAccountType('招商银行信用卡') === 'credit', suggestAccountType('招商银行信用卡'));
   check('helper/type-debit', suggestAccountType('工资卡') === 'debit', suggestAccountType('工资卡'));
   check('helper/type-other', suggestAccountType('某宝') === 'other', suggestAccountType('某宝'));
+  check('helper/type-yuebao', suggestAccountType('余额宝') === 'yuebao', suggestAccountType('余额宝'));
+  check('helper/type-yulibao', suggestAccountType('余利宝') === 'yulibao', suggestAccountType('余利宝'));
+  check('helper/type-xiaohebao', suggestAccountType('小荷包') === 'xiaohebao', suggestAccountType('小荷包'));
+  check('helper/type-mayi', suggestAccountType('蚂蚁财富') === 'mayi', suggestAccountType('蚂蚁财富'));
+  check('helper/type-wechat-lqt', suggestAccountType('微信零钱通') === 'wechat_lqt', suggestAccountType('微信零钱通'));
+  check('helper/type-tencent-lct', suggestAccountType('腾讯理财通') === 'tencent_lct', suggestAccountType('腾讯理财通'));
+  check('helper/type-qq', suggestAccountType('QQ钱包') === 'qq', suggestAccountType('QQ钱包'));
+  check('helper/type-douyin', suggestAccountType('抖音钱包') === 'douyin', suggestAccountType('抖音钱包'));
+  check('helper/type-pdd', suggestAccountType('多多钱包') === 'pdd', suggestAccountType('多多钱包'));
+}
+
+/* 10.1 账户类型细分：导入自动建的账户能拿到对应类型 */
+{
+  const plan = planEntities(dataWith(), [
+    { type: 'expense', amount: 1, occurredAt: '2026-07-01T00:00:00.000Z', accountId: '', accountName: '余额宝', note: '' },
+    { type: 'expense', amount: 2, occurredAt: '2026-07-02T00:00:00.000Z', accountId: '', accountName: '微信零钱通', note: '' },
+    { type: 'expense', amount: 3, occurredAt: '2026-07-03T00:00:00.000Z', accountId: '', accountName: '招商银行储蓄卡', note: '' },
+  ]);
+  check('newtype/yuebao', plan.accounts.find((a) => a.name === '余额宝')?.type === 'yuebao', plan.accounts);
+  check('newtype/wechat-lqt', plan.accounts.find((a) => a.name === '微信零钱通')?.type === 'wechat_lqt', plan.accounts);
+  check('newtype/bank-debit', plan.accounts.find((a) => a.name === '招商银行储蓄卡')?.type === 'debit', plan.accounts);
+  check('newtype/bank-id', plan.accounts.find((a) => a.name === '招商银行储蓄卡')?.bank === 'cmb', plan.accounts);
+}
+
+/* 13. 导出 CSV：iCost 模板列（日期 / 类型 / 金额 / 一级分类 / 二级分类 / 账户1 / 账户2 / 备注 / 货币 / 标签） */
+{
+  const base = dataWith();
+  const data: AppData = {
+    ...base,
+    txns: [
+      {
+        id: 't_expense',
+        type: 'expense',
+        amount: 4050,
+        categoryId: 'c1a',
+        accountId: 'a_alipay',
+        note: '吃饭（早餐）',
+        occurredAt: new Date(2026, 11, 20, 9, 5, 7).toISOString(),
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 't_transfer',
+        type: 'transfer',
+        amount: 100000,
+        accountId: 'a_wechat',
+        toAccountId: 'a_alipay',
+        note: '转入',
+        occurredAt: new Date(2026, 11, 21, 10, 0, 0).toISOString(),
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
+  };
+  const rows = parseCSV(toCSV(data));
+  check('export/header', rows[0].join('|') === '日期|类型|金额|一级分类|二级分类|账户1|账户2|备注|货币|标签', rows[0]);
+  check('export/count', rows.length === 3, rows.length);
+  check('export/expense', rows[1].join('|') === '2026年12月20日 09:05:07|支出|40.50|餐饮|午餐|支付宝||吃饭（早餐）|CNY|', rows[1]);
+  check('export/transfer', rows[2].join('|') === '2026年12月21日 10:00:00|转账|1000.00|其他||微信|支付宝|转入|CNY|', rows[2]);
+  const again = buildDrafts(parseCSV(toCSV(data)), 0, detectMapping(rows[0]), {
+    data: dataWith(),
+    defaultAccountId: 'a_cash',
+  });
+  check('export/roundtrip', again.drafts.length === 2, again);
 }
 
 /* 11. 归档的分类同名再次出现 → 重新启用，而不是新建重名分类 */
