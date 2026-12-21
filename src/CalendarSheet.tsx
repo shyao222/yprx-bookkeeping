@@ -1,13 +1,12 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * 记账用的日期 / 时间选择器：白色日历面板，避开系统日期选择器的深色 / 大标题样式。
  * 固定白色（浅色）配色，深色主题下也是一张白纸。点日期只改选中态，按「确定」才生效。
- * showTime 为 true 时下面多一行时间，可再打开系统时间选择器。
+ * showTime 为 true 时下面多一行时间，点时间打开电子表式双列数字滚轮。
  */
 const C = {
   sheet: '#FFFFFF',
@@ -18,9 +17,14 @@ const C = {
   soft: '#E9EFFE',
   muted: '#C9CDD4',
   cancel: '#F0F1F4',
+  dayBg: '#F4F5F7',
+  dayBgMuted: '#FAFAFB',
+  wheelBg: '#F4F5F7',
 };
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+const WHEEL_ROW_H = 46;
+const WHEEL_VISIBLE_ROWS = 3;
 
 export function CalendarSheet({
   visible,
@@ -161,6 +165,7 @@ export function CalendarSheet({
                   <View
                     style={[
                       styles.dayCircle,
+                      { backgroundColor: future ? C.dayBgMuted : C.dayBg },
                       selected && { backgroundColor: C.accent },
                       !selected && isToday && { borderWidth: 1, borderColor: C.accent },
                     ]}
@@ -192,20 +197,16 @@ export function CalendarSheet({
           ) : null}
 
           {timeOpen ? (
-            <DateTimePicker
+            <TimePickerSheet
               value={pending}
-              mode="time"
-              display="default"
-              is24Hour
-              onChange={(event, picked) => {
-                if (Platform.OS !== 'ios') setTimeOpen(false);
-                if (event.type === 'set' && picked) {
-                  setPending((prev) => {
-                    const next = new Date(prev);
-                    next.setHours(picked.getHours(), picked.getMinutes(), 0, 0);
-                    return next;
-                  });
-                }
+              onClose={() => setTimeOpen(false)}
+              onConfirm={(h, m) => {
+                setPending((prev) => {
+                  const next = new Date(prev);
+                  next.setHours(h, m, 0, 0);
+                  return next;
+                });
+                setTimeOpen(false);
               }}
             />
           ) : null}
@@ -221,6 +222,112 @@ export function CalendarSheet({
         </View>
       </View>
     </Modal>
+  );
+}
+
+/** 电子表式时间选择：两个上下滑动的数字滚轮，不调用系统圆形钟表 */
+function TimePickerSheet({
+  value,
+  onClose,
+  onConfirm,
+}: {
+  value: Date;
+  onClose: () => void;
+  onConfirm: (hour: number, minute: number) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const [hour, setHour] = useState(value.getHours());
+  const [minute, setMinute] = useState(value.getMinutes());
+  const hourRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const minuteRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const hours = useMemo(() => Array.from({ length: 24 }, (_, i) => i), []);
+  const minutes = useMemo(() => Array.from({ length: 60 }, (_, i) => i), []);
+
+  useEffect(() => {
+    // 等浮层完成第一次布局后再对齐到当前时间
+    const timer = setTimeout(() => {
+      hourRef.current?.scrollTo({ y: hour * WHEEL_ROW_H, animated: false });
+      minuteRef.current?.scrollTo({ y: minute * WHEEL_ROW_H, animated: false });
+    }, 0);
+    return () => clearTimeout(timer);
+    // 只在打开时定位一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} />
+        <View style={[styles.timeSheet, { paddingBottom: insets.bottom + 14 }]}>
+          <View style={styles.handle} />
+          <Text style={styles.timeTitle}>选择时间</Text>
+          <View style={styles.wheelCard}>
+            <View pointerEvents="none" style={styles.wheelBand} />
+            <View style={styles.wheelRow}>
+              <WheelColumn values={hours} scrollRef={hourRef} onChange={setHour} />
+              <Text style={styles.colon}>:</Text>
+              <WheelColumn values={minutes} scrollRef={minuteRef} onChange={setMinute} />
+            </View>
+          </View>
+          <View style={styles.wheelLabels}>
+            <Text style={styles.wheelLabel}>时</Text>
+            <View style={{ width: 26 }} />
+            <Text style={styles.wheelLabel}>分</Text>
+          </View>
+          <View style={styles.actions}>
+            <Pressable onPress={onClose} style={[styles.actionBtn, { backgroundColor: C.cancel }]}>
+              <Text style={styles.cancelText}>取消</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => onConfirm(hour, minute)}
+              style={[styles.actionBtn, { backgroundColor: C.accent }]}
+            >
+              <Text style={styles.confirmText}>确定</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function WheelColumn({
+  values,
+  scrollRef,
+  onChange,
+}: {
+  values: number[];
+  scrollRef: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
+  onChange: (v: number) => void;
+}) {
+  const settle = (offsetY: number) => {
+    const index = Math.max(0, Math.min(values.length - 1, Math.round(offsetY / WHEEL_ROW_H)));
+    onChange(values[index]);
+  };
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      style={styles.wheel}
+      showsVerticalScrollIndicator={false}
+      snapToInterval={WHEEL_ROW_H}
+      decelerationRate="fast"
+      contentContainerStyle={{ paddingVertical: WHEEL_ROW_H }}
+      onMomentumScrollEnd={(e) => settle(e.nativeEvent.contentOffset.y)}
+      onScrollEndDrag={(e) => settle(e.nativeEvent.contentOffset.y)}
+    >
+      {values.map((v) => (
+        <View key={v} style={styles.wheelItem}>
+          <Text style={styles.wheelText}>{pad2(v)}</Text>
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -307,6 +414,82 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   timeText: { fontSize: 15, fontWeight: '600', color: C.accent },
+  timeSheet: {
+    backgroundColor: C.sheet,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 10,
+    paddingHorizontal: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: -6 },
+    elevation: 18,
+  },
+  timeTitle: {
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '600',
+    color: C.text,
+    marginTop: 4,
+    marginBottom: 4,
+  },
+  wheelCard: {
+    marginTop: 12,
+    marginHorizontal: 36,
+    borderRadius: 22,
+    backgroundColor: C.wheelBg,
+    overflow: 'hidden',
+  },
+  wheelBand: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: WHEEL_ROW_H,
+    height: WHEEL_ROW_H,
+    borderRadius: 16,
+    backgroundColor: C.soft,
+  },
+  wheelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wheel: {
+    width: 92,
+    height: WHEEL_ROW_H * WHEEL_VISIBLE_ROWS,
+  },
+  wheelItem: {
+    height: WHEEL_ROW_H,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wheelText: {
+    fontSize: 26,
+    fontWeight: '600',
+    color: C.text,
+    fontVariant: ['tabular-nums'],
+  },
+  colon: {
+    width: 26,
+    textAlign: 'center',
+    fontSize: 26,
+    fontWeight: '700',
+    color: C.text,
+    marginTop: -2,
+  },
+  wheelLabels: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  wheelLabel: {
+    width: 92,
+    textAlign: 'center',
+    fontSize: 12,
+    color: C.sub,
+  },
   actions: {
     flexDirection: 'row',
     gap: 12,

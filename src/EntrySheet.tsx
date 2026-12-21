@@ -42,8 +42,8 @@ type Props = {
 
 /**
  * 记一笔 / 编辑。布局参考 iCost：
- * 顶部类型切换 → 一级分类图标 → 二级分类图标网格 → 账户 → 金额 + 日期/备注 → 数字键盘。
- * 分类仍是两级：一级分类是横向图标行，点开后在卡片里显示二级图标。
+ * 顶部类型切换 → 一级分类图标网格 → 点开某一级分类后显示二级图标网格 →
+ * 账户 → 金额 + 日期/备注 → 数字键盘。
  */
 export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   const t = useTheme();
@@ -54,6 +54,8 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   const [amount, setAmount] = useState('');
   const [parentId, setParentId] = useState<string | undefined>();
   const [categoryId, setCategoryId] = useState<string | undefined>();
+  /** false：显示一级分类网格；true：显示某个一级分类下的二级分类网格 */
+  const [showSecondary, setShowSecondary] = useState(false);
   const [accountId, setAccountId] = useState<string | undefined>();
   const [toAccountId, setToAccountId] = useState<string | undefined>();
   const [note, setNote] = useState('');
@@ -102,23 +104,35 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     const kids = childrenOf(data, p.id);
     setParentId(p.id);
     if (kids.length) {
-      // 进入二级图标；上次选的小类如果还在这组里就保留，否则等用户自己选
+      // 点开一级分类后，才显示它的二级图标
       setCategoryId((prev) =>
         prev && kids.some((k) => k.id === prev) ? prev : undefined,
       );
+      setShowSecondary(true);
     } else {
       // 没有二级分类的一级分类，自身就是可选项
       setCategoryId(p.id);
+      setShowSecondary(false);
     }
+  };
+
+  const backToParents = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setShowSecondary(false);
   };
 
   // 分类管理里把选中的分类删掉 / 归档后，回到一级图标重新选
   useEffect(() => {
-    if (!visible || type === 'transfer' || !categoryId) return;
-    const cat = data.categories.find((c) => c.id === categoryId);
-    if (cat && !cat.archived) return;
-    setCategoryId(undefined);
-  }, [data.categories, categoryId, visible, type]);
+    if (!visible || type === 'transfer') return;
+    if (categoryId) {
+      const cat = data.categories.find((c) => c.id === categoryId);
+      if (!cat || cat.archived) setCategoryId(undefined);
+    }
+    if (showSecondary) {
+      const p = parentId ? data.categories.find((c) => c.id === parentId) : undefined;
+      if (!p || p.archived) setShowSecondary(false);
+    }
+  }, [data.categories, categoryId, visible, type, showSecondary, parentId]);
 
   // Android 用返回键收起键盘时不一定触发 onBlur：监听键盘收起，确保数字键盘和分类区回来
   useEffect(() => {
@@ -142,13 +156,13 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
         : undefined;
     // 只允许落在叶子分类：一级分类本身有二级分类时，先不选中，等用户点进去选小类
     const leaf = cat && (!!cat.parentId || childrenOf(data, cat.id).length === 0);
-    const roots = list.filter((c) => !c.parentId).sort((a, b) => a.sort - b.sort);
 
     setType(txn?.type ?? 'expense');
     setAmount(txn ? centsToText(txn.amount) : '');
     setCategoryId(leaf ? cat?.id : undefined);
-    // 默认落在上次用的分类 / 第一个一级分类，直接显示它的二级图标
-    setParentId(cat ? cat.parentId ?? cat.id : roots[0]?.id);
+    // 打开时先显示一级分类网格；如果已有选中的分类 / 上次用过的分类，就高亮它所属的一级分类
+    setParentId(cat ? cat.parentId ?? cat.id : undefined);
+    setShowSecondary(false);
     setAccountId(initialAcc);
     setToAccountId(txn?.toAccountId ?? accounts[1]?.id ?? firstAcc);
     setNote(txn?.note ?? '');
@@ -165,19 +179,17 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     setType(next);
     if (next === 'transfer') {
       setCategoryId(undefined);
+      setShowSecondary(false);
       if (!accountId) setAccountId(accounts[0]?.id);
       if (!toAccountId || toAccountId === accountId) {
         setToAccountId(accounts.find((a) => a.id !== accountId)?.id ?? accounts[0]?.id);
       }
       return;
     }
-    // 换类型后回到该类型的第一个一级分类，不沿用上一个类型的分类
-    const kind = next === 'income' ? 'income' : 'expense';
-    const roots = data.categories
-      .filter((c) => c.type === kind && !c.parentId && !c.archived)
-      .sort((a, b) => a.sort - b.sort);
-    setParentId(roots[0]?.id);
+    // 换类型后回到一级分类网格，不沿用上一个类型的分类
+    setParentId(undefined);
     setCategoryId(undefined);
+    setShowSecondary(false);
   };
 
   const cents = parseAmount(amount);
@@ -350,40 +362,62 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
               </ScrollView>
             ) : (
               <View style={{ flex: 1 }}>
-                {parents.length ? (
-                  <PrimaryCategoryRow
-                    items={parents}
-                    selectedId={parentId}
-                    onPress={pickParent}
-                  />
-                ) : (
-                  <Text style={styles.noCategory}>
-                    还没有分类，去右上角齿轮 → 分类管理添加
-                  </Text>
-                )}
-
-                <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
-                  <ScrollView
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={{ paddingBottom: 6 }}
-                  >
-                    {gridItems.length ? (
-                      <CategoryGrid
-                        items={gridItems}
-                        selectedId={categoryId}
-                        onPress={(c) => {
-                          Keyboard.dismiss();
-                          setNoteFocused(false);
-                          setCategoryId(c.id);
-                        }}
+                {showSecondary && parent ? (
+                  <>
+                    <Pressable onPress={backToParents} style={styles.crumb}>
+                      <Ionicons name="chevron-back" size={15} color={t.sub} />
+                      <RoundIcon
+                        name={parent.icon as any}
+                        color={parent.color}
+                        size={22}
+                        iconSize={12}
                       />
-                    ) : (
-                      <Text style={{ textAlign: 'center', color: t.sub, fontSize: 13, paddingVertical: 22 }}>
-                        {parents.length ? '点上面的分类选择二级分类' : '先添加分类'}
+                      <Text style={{ fontSize: 13, fontWeight: '600', color: t.text, marginLeft: 5 }}>
+                        {parent.name}
                       </Text>
-                    )}
-                  </ScrollView>
-                </View>
+                      <Text style={{ fontSize: 11, color: t.sub, marginLeft: 6 }}>切换一级</Text>
+                    </Pressable>
+                    <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
+                      <ScrollView
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{ paddingBottom: 6 }}
+                      >
+                        {gridItems.length ? (
+                          <CategoryGrid
+                            items={gridItems}
+                            selectedId={categoryId}
+                            onPress={(c) => {
+                              Keyboard.dismiss();
+                              setNoteFocused(false);
+                              setCategoryId(c.id);
+                            }}
+                          />
+                        ) : (
+                          <Text style={styles.emptyGrid}>这个一级分类下没有可选的二级分类</Text>
+                        )}
+                      </ScrollView>
+                    </View>
+                  </>
+                ) : (
+                  <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
+                    <ScrollView
+                      showsVerticalScrollIndicator={false}
+                      contentContainerStyle={{ paddingBottom: 6 }}
+                    >
+                      {parents.length ? (
+                        <CategoryGrid
+                          items={parents}
+                          selectedId={parentId}
+                          onPress={pickParent}
+                        />
+                      ) : (
+                        <Text style={styles.noCategory}>
+                          还没有分类，去右上角齿轮 → 分类管理添加
+                        </Text>
+                      )}
+                    </ScrollView>
+                  </View>
+                )}
 
                 <View style={{ paddingHorizontal: space.lg, marginTop: 10 }}>
                   <Text style={styles.label}>账户</Text>
@@ -510,68 +544,6 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
         ) : null}
       </View>
     </Modal>
-  );
-}
-
-function PrimaryCategoryRow({
-  items,
-  selectedId,
-  onPress,
-}: {
-  items: Category[];
-  selectedId?: string;
-  onPress: (c: Category) => void;
-}) {
-  const t = useTheme();
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
-      contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 8, gap: 8 }}
-    >
-      {items.map((c) => {
-        const active = c.id === selectedId;
-        return (
-          <Pressable
-            key={c.id}
-            onPress={() => {
-              Keyboard.dismiss();
-              onPress(c);
-            }}
-            style={{ width: 58, alignItems: 'center' }}
-          >
-            <View
-              style={{
-                width: 46,
-                height: 46,
-                borderRadius: 23,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: active ? c.color : t.card,
-              }}
-            >
-              <Ionicons
-                name={c.icon as any}
-                size={23}
-                color={active ? '#FFFFFF' : c.color}
-              />
-            </View>
-            <Text
-              style={{
-                fontSize: 11,
-                marginTop: 5,
-                color: active ? t.text : t.sub,
-                fontWeight: active ? '600' : '400',
-              }}
-              numberOfLines={1}
-            >
-              {c.name}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
   );
 }
 
@@ -893,6 +865,22 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 24,
   },
+  crumb: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginLeft: space.lg,
+    marginTop: 4,
+    marginBottom: 4,
+    paddingVertical: 4,
+    paddingRight: 8,
+  },
+  emptyGrid: {
+    color: '#8A8F98',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 22,
+  },
   secondaryCard: {
     marginHorizontal: 12,
     marginTop: 2,
@@ -906,7 +894,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   catCell: {
-    width: '20%',
+    width: '19.8%',
     alignItems: 'center',
     paddingVertical: 6,
   },

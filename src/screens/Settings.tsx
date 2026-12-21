@@ -106,7 +106,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.5.0
+          一贫如洗 · yprx 1.6.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机

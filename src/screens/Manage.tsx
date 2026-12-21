@@ -26,6 +26,13 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const { data, addCategory, updateCategory, removeCategory, moveCategory } = useStore();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [target, setTarget] = useState<EditorTarget | null>(null);
+  /** 排序模式：显示一级、二级分类的上下移动按钮 */
+  const [sorting, setSorting] = useState(false);
+
+  const move = (id: string, dir: -1 | 1) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    moveCategory(id, dir);
+  };
 
   const groups: { type: 'expense' | 'income'; title: string }[] = [
     { type: 'expense', title: '支出分类' },
@@ -39,6 +46,13 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
         left={
           <Pressable onPress={onBack} hitSlop={12}>
             <Ionicons name="chevron-back" size={24} color={t.text} />
+          </Pressable>
+        }
+        right={
+          <Pressable onPress={() => setSorting((v) => !v)} hitSlop={10}>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: t.primary }}>
+              {sorting ? '完成' : '排序'}
+            </Text>
           </Pressable>
         }
       />
@@ -76,6 +90,15 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
                         <Pressable
                           onPress={() => {
+                            if (sorting) {
+                              if (kids.length) {
+                                LayoutAnimation.configureNext(
+                                  LayoutAnimation.Presets.easeInEaseOut,
+                                );
+                                setExpanded((prev) => ({ ...prev, [root.id]: !prev[root.id] }));
+                              }
+                              return;
+                            }
                             if (kids.length) {
                               // 有二级分类时，点一级分类就是展开 / 收起图标
                               LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -100,7 +123,40 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                             <Text style={{ fontSize: 12, color: t.sub, marginRight: 4 }}>{kids.length}</Text>
                           ) : null}
                         </Pressable>
-                        {kids.length ? (
+                        {sorting ? (
+                          <>
+                            <SortButton
+                              icon="chevron-up"
+                              disabled={i === 0}
+                              onPress={() => move(root.id, -1)}
+                            />
+                            <SortButton
+                              icon="chevron-down"
+                              disabled={i === roots.length - 1}
+                              onPress={() => move(root.id, 1)}
+                            />
+                            {kids.length ? (
+                              <Pressable
+                                onPress={() => {
+                                  LayoutAnimation.configureNext(
+                                    LayoutAnimation.Presets.easeInEaseOut,
+                                  );
+                                  setExpanded((prev) => ({ ...prev, [root.id]: !prev[root.id] }));
+                                }}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel={open ? '收起二级分类' : '展开二级分类'}
+                                style={{ padding: 4 }}
+                              >
+                                <Ionicons
+                                  name={open ? 'chevron-up' : 'chevron-down'}
+                                  size={16}
+                                  color={t.sub}
+                                />
+                              </Pressable>
+                            ) : null}
+                          </>
+                        ) : kids.length ? (
                           <>
                             <Pressable
                               onPress={() => setTarget({ category: root, parent: null, type: root.type })}
@@ -137,50 +193,70 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
 
                       {open ? (
                         <View style={styles.kidGrid}>
-                          {kids.map((kid) => (
+                          {kids.map((kid, kidIndex) => (
+                            <View key={kid.id} style={styles.kidCell}>
+                              <Pressable
+                                onPress={() => {
+                                  if (sorting) return;
+                                  setTarget({ category: kid, parent: root, type: kid.type });
+                                }}
+                                style={{ alignItems: 'center' }}
+                              >
+                                <RoundIcon
+                                  name={kid.icon as any}
+                                  color={kid.color}
+                                  size={44}
+                                  iconSize={21}
+                                />
+                                <Text
+                                  style={{ fontSize: 10.5, color: t.text, marginTop: 4 }}
+                                  numberOfLines={1}
+                                >
+                                  {kid.name}
+                                </Text>
+                              </Pressable>
+                              {sorting ? (
+                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                  <SortButton
+                                    icon="chevron-up"
+                                    small
+                                    disabled={kidIndex === 0}
+                                    onPress={() => move(kid.id, -1)}
+                                  />
+                                  <SortButton
+                                    icon="chevron-down"
+                                    small
+                                    disabled={kidIndex === kids.length - 1}
+                                    onPress={() => move(kid.id, 1)}
+                                  />
+                                </View>
+                              ) : null}
+                            </View>
+                          ))}
+                          {sorting ? null : (
                             <Pressable
-                              key={kid.id}
                               onPress={() =>
-                                setTarget({ category: kid, parent: root, type: kid.type })
+                                setTarget({ category: null, parent: root, type: root.type })
                               }
                               style={styles.kidCell}
                             >
-                              <RoundIcon
-                                name={kid.icon as any}
-                                color={kid.color}
-                                size={44}
-                                iconSize={21}
-                              />
-                              <Text
-                                style={{ fontSize: 10.5, color: t.text, marginTop: 4 }}
-                                numberOfLines={1}
+                              <View
+                                style={{
+                                  width: 44,
+                                  height: 44,
+                                  borderRadius: 22,
+                                  borderWidth: 1.5,
+                                  borderStyle: 'dashed',
+                                  borderColor: t.line,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
                               >
-                                {kid.name}
-                              </Text>
+                                <Ionicons name="add" size={20} color={t.primary} />
+                              </View>
+                              <Text style={{ fontSize: 10.5, color: t.sub, marginTop: 4 }}>添加</Text>
                             </Pressable>
-                          ))}
-                          <Pressable
-                            onPress={() =>
-                              setTarget({ category: null, parent: root, type: root.type })
-                            }
-                            style={styles.kidCell}
-                          >
-                            <View
-                              style={{
-                                width: 44,
-                                height: 44,
-                                borderRadius: 22,
-                                borderWidth: 1.5,
-                                borderStyle: 'dashed',
-                                borderColor: t.line,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Ionicons name="add" size={20} color={t.primary} />
-                            </View>
-                            <Text style={{ fontSize: 10.5, color: t.sub, marginTop: 4 }}>添加</Text>
-                          </Pressable>
+                          )}
                         </View>
                       ) : null}
 
@@ -193,7 +269,9 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
           );
         })}
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 20 }}>
-          点一级分类展开二级图标；点图标可以改名、换图标或排序
+          {sorting
+            ? '点上下箭头调整一级、二级分类顺序；完成后点右上角「完成」'
+            : '点一级分类展开二级图标；点右上角「排序」可调整顺序'}
         </Text>
       </ScrollView>
 
@@ -220,6 +298,32 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
         onMove={(dir) => target?.category && moveCategory(target.category.id, dir)}
       />
     </Screen>
+  );
+}
+
+function SortButton({
+  icon,
+  onPress,
+  disabled,
+  small,
+}: {
+  icon: 'chevron-up' | 'chevron-down';
+  onPress: () => void;
+  disabled?: boolean;
+  small?: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={disabled ? undefined : onPress}
+      disabled={disabled}
+      hitSlop={small ? 4 : 8}
+      accessibilityRole="button"
+      accessibilityLabel={icon === 'chevron-up' ? '上移' : '下移'}
+      style={{ padding: small ? 4 : 6, opacity: disabled ? 0.25 : 1 }}
+    >
+      <Ionicons name={icon} size={small ? 15 : 18} color={t.primary} />
+    </Pressable>
   );
 }
 
@@ -461,7 +565,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   kidCell: {
-    width: '20%',
+    width: '19.8%',
     alignItems: 'center',
     paddingVertical: 7,
   },

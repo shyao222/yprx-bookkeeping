@@ -19,6 +19,13 @@ export function PreferencesPanel({ onOpenCategories }: { onOpenCategories: () =>
     <View>
       <Text style={{ fontSize: 12, color: t.sub, marginBottom: 8, paddingHorizontal: 4 }}>记账</Text>
       <Card style={{ padding: 0, overflow: 'hidden' }}>
+        <RowItem
+          icon="pricetags-outline"
+          title="分类管理"
+          value={`${categoryCount} 个`}
+          onPress={onOpenCategories}
+        />
+        <Divider />
         <View
           style={{
             flexDirection: 'row',
@@ -44,13 +51,6 @@ export function PreferencesPanel({ onOpenCategories }: { onOpenCategories: () =>
             ios_backgroundColor={t.line}
           />
         </View>
-        <Divider />
-        <RowItem
-          icon="pricetags-outline"
-          title="分类管理"
-          value={`${categoryCount} 个`}
-          onPress={onOpenCategories}
-        />
       </Card>
 
       <Text style={{ fontSize: 11, color: t.sub, lineHeight: 17, marginTop: 12, paddingHorizontal: 4 }}>

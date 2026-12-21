@@ -28,9 +28,9 @@ src/store.tsx        全局状态、持久化、迁移、每日快照、导入�
 src/import/csv.ts    CSV 解析、表头识别、字段映射、转账、去重（纯函数，可单测）
 src/import/entities.ts 导入时按名字补全账户 / 分类（纯函数，可单测）
 src/ui.tsx           主题 Context + Card/Segmented/TxnRow/PageTransition 等
-src/CalendarSheet.tsx 记账用的白色日历（固定浅色）
+src/CalendarSheet.tsx 记账用的白色日历（固定浅色） + 电子表式时间滚轮
 src/AccountEditor.tsx 新建 / 修改账户（选择类型列表 + 银行图标网格）
-src/EntrySheet.tsx   记一笔 / 编辑 / 转账（一级图标行 + 二级图标网格 + 数字键盘）
+src/EntrySheet.tsx   记一笔 / 编辑 / 转账（一级图标网格 → 二级图标网格 + 数字键盘）
 src/screens/         Ledger / AccountDetail / Assets / Preferences / Settings / Backup / Manage / Import
 scripts/shot.ps1     重启 App + 截图
 scripts/logs.ps1     崩溃与 JS 错误
@@ -103,9 +103,11 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。
 - 子页面（设置 / 记账偏好 / 分类管理 / 导入 / 备份与恢复）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App；账户详情用单独的 `accountId` 状态，返回回资产列表。
 - 页面切换用 `ui.tsx` 的 `PageTransition`：Tab 之间淡入上移，子页面用 `slide` / `back` 做左右整页滑动；展开二级分类用 `LayoutAnimation`。
-- 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗；开启时间精度时日历底部显示时间行，点时间再开系统时间选择器。
-- 记账界面参考 iCost：顶部类型切换、一级分类横向图标行、二级分类图标卡片、账户按钮、金额 + 日期/备注卡片、底部自定义数字键盘（保存再记 / 完成）。只允许保存叶子分类 id。
+- 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗；所有日期都用圆形按钮。开启时间精度时日历底部显示时间行，点时间打开电子表式双列滚轮（上下滑选时 / 分），不要再用系统圆形钟表。
+- 记账界面参考 iCost：顶部类型切换、一级分类图标网格、点开一级分类后显示二级分类图标网格、账户按钮、金额 + 日期/备注卡片、底部自定义数字键盘（保存再记 / 完成）。只允许保存叶子分类 id；打开时先显示一级网格，不自动展开二级。
 - 分类选择是两级图标网格：一级图标 → 二级图标；只允许保存叶子分类 id。
+- 记账偏好里「分类管理」放在「记账时间精确到分钟」上方。
+- 分类管理右上角有「排序」模式：点上下箭头移动一级 / 二级分类，`moveCategory` 交换同级 sort。
 - 账户选择用 `AccountPicker`（账户按钮 + 上下滚动弹层），不要再用横向账户 chips。
 - 底部弹层（账户更多 / 新建账户 / 分类编辑 / 账户选择 / 日历 / 记账偏好）不加暗色遮罩，只让面板从下方滑入；不要用 `backgroundColor: t.overlay` 包 Modal 根节点。
 - 账户头像统一用 `AccountAvatar`，不要再画「品牌色 + 两字简称」的文字方块；支付宝 / 微信走 Ionicons 的 `logo-alipay` / `logo-wechat`。
