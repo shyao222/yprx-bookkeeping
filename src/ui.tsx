@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from './store';
@@ -62,6 +62,75 @@ export function PageTransition({
           },
         ],
       }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/**
+ * 记账界面里的整页二级界面（记账偏好设置 / 分类管理）：
+ * 从右侧整页滑入，关闭时向右滑出，不遮挡成半截底部弹层。
+ */
+export function SlideOver({
+  visible,
+  zIndex = 20,
+  children,
+}: {
+  visible: boolean;
+  zIndex?: number;
+  children: React.ReactNode;
+}) {
+  const t = useTheme();
+  const { width } = useWindowDimensions();
+  const v = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(visible);
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      const anim = Animated.timing(v, {
+        toValue: 1,
+        duration: 260,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      });
+      anim.start();
+      return () => anim.stop();
+    }
+    if (!mounted) return;
+    const anim = Animated.timing(v, {
+      toValue: 0,
+      duration: 220,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
+    return () => anim.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, v]);
+
+  if (!mounted) return null;
+
+  return (
+    <Animated.View
+      accessibilityViewIsModal
+      pointerEvents={visible ? 'auto' : 'none'}
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          zIndex,
+          elevation: zIndex,
+          backgroundColor: t.bg,
+          transform: [
+            {
+              translateX: v.interpolate({ inputRange: [0, 1], outputRange: [width, 0] }),
+            },
+          ],
+        },
+      ]}
     >
       {children}
     </Animated.View>

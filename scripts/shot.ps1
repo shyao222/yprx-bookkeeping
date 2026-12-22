@@ -1,7 +1,7 @@
 param(
   [switch]$Launch,
   [int]$Wait = 10,
-  [string]$Device = '192.168.31.172:5555'
+  [string]$Device = '192.168.31.87:5555'
 )
 
 $ErrorActionPreference = 'Stop'

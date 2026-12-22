@@ -6,43 +6,32 @@ import { Card, Divider, Header, RowItem, Screen, useTheme } from '../ui';
 import { useStore } from '../store';
 
 /**
- * 记账偏好：从记账界面右上角的齿轮进入，也可以在设置里进入。
- * 目前包含「记账时间精确到分钟」和「分类管理」。
+ * 记账偏好：从记账界面右上角的齿轮进入。
+ * 包含「分类管理」和「记账时间精确到分钟」。
  */
 export function PreferencesPanel({ onOpenCategories }: { onOpenCategories: () => void }) {
   const t = useTheme();
   const { data, setSettings } = useStore();
   const minute = data.settings.timePrecision === 'minute';
-  const categoryCount = data.categories.filter((c) => !c.archived).length;
 
   return (
     <View>
       <Text style={{ fontSize: 12, color: t.sub, marginBottom: 8, paddingHorizontal: 4 }}>记账</Text>
       <Card style={{ padding: 0, overflow: 'hidden' }}>
-        <RowItem
-          icon="pricetags-outline"
-          title="分类管理"
-          value={`${categoryCount} 个`}
-          onPress={onOpenCategories}
-        />
+        <RowItem icon="pricetags-outline" title="分类管理" onPress={onOpenCategories} />
         <Divider />
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             paddingHorizontal: 16,
-            paddingVertical: 13,
+            paddingVertical: 14,
           }}
         >
           <View style={{ width: 28 }}>
             <Ionicons name="time-outline" size={19} color={t.sub} />
           </View>
-          <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={{ fontSize: 15, color: t.text }}>记账时间精确到分钟</Text>
-            <Text style={{ fontSize: 11, color: t.sub, marginTop: 3, lineHeight: 16 }}>
-              开启后账本和账户详情显示时:分，记账时可以选具体时间
-            </Text>
-          </View>
+          <Text style={{ flex: 1, fontSize: 15, color: t.text }}>记账时间精确到分钟</Text>
           <Switch
             value={minute}
             onValueChange={(v) => setSettings({ timePrecision: v ? 'minute' : 'day' })}
@@ -52,10 +41,6 @@ export function PreferencesPanel({ onOpenCategories }: { onOpenCategories: () =>
           />
         </View>
       </Card>
-
-      <Text style={{ fontSize: 11, color: t.sub, lineHeight: 17, marginTop: 12, paddingHorizontal: 4 }}>
-        关闭时间精度时，账本按天展示；打开后按分钟展示。分类管理可以调整一级、二级分类的图标和顺序。
-      </Text>
     </View>
   );
 }
@@ -72,7 +57,7 @@ export function PreferencesScreen({
   return (
     <Screen>
       <Header
-        title="记账偏好"
+        title="记账偏好设置"
         left={
           <Pressable onPress={onBack} hitSlop={12}>
             <Ionicons name="chevron-back" size={24} color={t.text} />

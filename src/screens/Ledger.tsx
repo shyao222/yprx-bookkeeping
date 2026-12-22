@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,9 +9,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Card, Empty, MonthSwitcher, Screen, SettingsButton, TxnRow, useTheme } from '../ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AccountAvatar } from '../AccountIcon';
+import { CategoryGrid, IconCell } from '../CategoryGrid';
+import { Card, Empty, MonthSwitcher, RoundIcon, Screen, SettingsButton, TxnRow, useTheme } from '../ui';
 import { useStore } from '../store';
-import { Txn } from '../types';
+import { Account, Category, Txn } from '../types';
 import { dayLabel, money, monthKeyOf, monthOf, sortTxns, subtreeIds } from '../utils';
 
 type Section = { key: string; total: number; data: Txn[] };
@@ -81,21 +84,6 @@ export function LedgerScreen({
   const hasFilter = type !== 'all' || !!accountId || !!categoryId || !!query;
   const visibleExpense = filtered.reduce((s, x) => s + (x.type === 'expense' ? x.amount : 0), 0);
   const visibleIncome = filtered.reduce((s, x) => s + (x.type === 'income' ? x.amount : 0), 0);
-
-  const categoryOptions = useMemo(() => {
-    const opts: { label: string; value: string }[] = [{ label: '全部分类', value: '' }];
-    for (const root of data.categories
-      .filter((c) => !c.parentId && !c.archived)
-      .sort((a, b) => a.sort - b.sort)) {
-      opts.push({ label: root.name, value: root.id });
-      for (const child of data.categories
-        .filter((c) => c.parentId === root.id && !c.archived)
-        .sort((a, b) => a.sort - b.sort)) {
-        opts.push({ label: `　${child.name}`, value: child.id });
-      }
-    }
-    return opts;
-  }, [data.categories]);
 
   const header = (
     <View>
@@ -303,47 +291,50 @@ export function LedgerScreen({
         ListEmptyComponent={<Empty text="这个月还没有记录，点右下角 + 记一笔" />}
       />
 
-      <PickerModal
-        visible={picker !== null}
-        title={picker === 'account' ? '选择账户' : '选择分类'}
-        options={
-          picker === 'account'
-            ? [
-                { label: '全部账户', value: '' },
-                ...data.accounts.map((a) => ({ label: a.name, value: a.id })),
-              ]
-            : categoryOptions
-        }
-        value={(picker === 'account' ? accountId : categoryId) ?? ''}
-        onSelect={(v) => {
-          if (picker === 'account') setAccountId(v || undefined);
-          else setCategoryId(v || undefined);
-        }}
+      <AccountFilterModal
+        visible={picker === 'account'}
+        accounts={data.accounts}
+        value={accountId}
+        onSelect={setAccountId}
+        onClose={() => setPicker(null)}
+      />
+      <CategoryFilterModal
+        visible={picker === 'category'}
+        categories={data.categories}
+        value={categoryId}
+        onSelect={setCategoryId}
         onClose={() => setPicker(null)}
       />
     </Screen>
   );
 }
 
-function PickerModal({
+/** 底部筛选弹层：不加暗色遮罩，只从下方滑入 */
+function FilterSheet({
   visible,
   title,
-  options,
-  value,
-  onSelect,
   onClose,
+  onRequestClose,
+  right,
+  children,
 }: {
   visible: boolean;
   title: string;
-  options: { label: string; value: string }[];
-  value: string;
-  onSelect: (v: string) => void;
   onClose: () => void;
+  onRequestClose?: () => void;
+  right?: React.ReactNode;
+  children: React.ReactNode;
 }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1 }}>
+    <Modal
+      transparent
+      visible={visible}
+      animationType="slide"
+      onRequestClose={onRequestClose ?? onClose}
+    >
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} />
         <View
           style={{
@@ -351,40 +342,286 @@ function PickerModal({
             borderTopLeftRadius: 22,
             borderTopRightRadius: 22,
             paddingTop: 16,
-            paddingBottom: 32,
-            maxHeight: '62%',
+            paddingBottom: insets.bottom + 16,
+            maxHeight: '76%',
           }}
         >
-          <Text
-            style={{ textAlign: 'center', fontSize: 15, fontWeight: '600', color: t.text, marginBottom: 8 }}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 20,
+              marginBottom: 10,
+            }}
           >
-            {title}
-          </Text>
-          <ScrollView>
-            {options.map((o, i) => (
-              <Pressable
-                key={`${o.value}-${i}`}
-                onPress={() => {
-                  onSelect(o.value);
-                  onClose();
-                }}
-                style={{
-                  height: 48,
-                  paddingHorizontal: 22,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Text style={{ fontSize: 15, color: o.value === value ? t.primary : t.text }}>
-                  {o.label}
-                </Text>
-                {o.value === value ? <Ionicons name="checkmark" size={18} color={t.primary} /> : null}
+            <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>{title}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              {right}
+              <Pressable onPress={onClose} hitSlop={10}>
+                <Ionicons name="close" size={22} color={t.sub} />
               </Pressable>
-            ))}
-          </ScrollView>
+            </View>
+          </View>
+          {children}
         </View>
       </View>
     </Modal>
+  );
+}
+
+/** 筛选账户：带账户图标，不是纯文字列表 */
+function AccountFilterModal({
+  visible,
+  accounts,
+  value,
+  onSelect,
+  onClose,
+}: {
+  visible: boolean;
+  accounts: Account[];
+  value?: string;
+  onSelect: (id?: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const sorted = useMemo(() => [...accounts].sort((a, b) => a.sort - b.sort), [accounts]);
+
+  return (
+    <FilterSheet visible={visible} title="选择账户" onClose={onClose}>
+      <ScrollView style={{ flexShrink: 1 }} showsVerticalScrollIndicator={false}>
+        <FilterRow
+          label="全部账户"
+          active={!value}
+          onPress={() => {
+            onSelect(undefined);
+            onClose();
+          }}
+          icon={
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: t.card2,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="wallet-outline" size={18} color={t.sub} />
+            </View>
+          }
+        />
+        {sorted.map((a) => (
+          <FilterRow
+            key={a.id}
+            label={a.name}
+            note={a.archived ? '已归档' : a.hidden ? '已隐藏' : undefined}
+            active={a.id === value}
+            onPress={() => {
+              onSelect(a.id);
+              onClose();
+            }}
+            icon={<AccountAvatar type={a.type} bankId={a.bank} size={36} />}
+          />
+        ))}
+      </ScrollView>
+    </FilterSheet>
+  );
+}
+
+function FilterRow({
+  label,
+  note,
+  active,
+  icon,
+  onPress,
+}: {
+  label: string;
+  note?: string;
+  active?: boolean;
+  icon: React.ReactNode;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingVertical: 9,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      {icon}
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <Text style={{ fontSize: 15, color: active ? t.primary : t.text }} numberOfLines={1}>
+          {label}
+        </Text>
+        {note ? <Text style={{ fontSize: 11, color: t.sub, marginTop: 1 }}>{note}</Text> : null}
+      </View>
+      {active ? <Ionicons name="checkmark" size={18} color={t.primary} /> : null}
+    </Pressable>
+  );
+}
+
+/** 筛选分类：一级图标网格 → 二级图标网格，和记账页一致 */
+function CategoryFilterModal({
+  visible,
+  categories,
+  value,
+  onSelect,
+  onClose,
+}: {
+  visible: boolean;
+  categories: Category[];
+  value?: string;
+  onSelect: (id?: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const [rootId, setRootId] = useState<string | undefined>();
+
+  const roots = useMemo(
+    () =>
+      categories
+        .filter((c) => !c.parentId && !c.archived)
+        .sort((a, b) => {
+          if (a.type !== b.type) return a.type === 'expense' ? -1 : 1;
+          return a.sort - b.sort;
+        }),
+    [categories],
+  );
+
+  const root = rootId ? categories.find((c) => c.id === rootId && !c.archived) : undefined;
+  const kids = useMemo(
+    () =>
+      root
+        ? categories
+            .filter((c) => c.parentId === root.id && !c.archived)
+            .sort((a, b) => a.sort - b.sort)
+        : [],
+    [categories, root],
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+    const selected = value ? categories.find((c) => c.id === value) : undefined;
+    const parent = selected?.parentId
+      ? categories.find((c) => c.id === selected.parentId && !c.archived)
+      : undefined;
+    setRootId(parent?.id);
+  }, [visible, value, categories]);
+
+  const choose = (id?: string) => {
+    onSelect(id);
+    onClose();
+  };
+
+  return (
+    <FilterSheet
+      visible={visible}
+      title="选择分类"
+      onClose={onClose}
+      onRequestClose={() => {
+        if (root) setRootId(undefined);
+        else onClose();
+      }}
+      right={
+        <Pressable onPress={() => choose(undefined)} hitSlop={8}>
+          <Text style={{ fontSize: 14, color: t.primary }}>全部分类</Text>
+        </Pressable>
+      }
+    >
+      <ScrollView
+        style={{ flexShrink: 1 }}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 4 }}
+      >
+        {root ? (
+          <>
+            <Pressable
+              onPress={() => setRootId(undefined)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'flex-start',
+                paddingHorizontal: 20,
+                paddingVertical: 6,
+                marginBottom: 2,
+              }}
+            >
+              <Ionicons name="chevron-back" size={15} color={t.sub} />
+              <View style={{ marginLeft: 4 }}>
+                <RoundIcon
+                  name={root.icon as any}
+                  color={root.color}
+                  size={22}
+                  iconSize={12}
+                />
+              </View>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: t.text, marginLeft: 6 }}>
+                {root.name}
+              </Text>
+              <Text style={{ fontSize: 11, color: t.sub, marginLeft: 6 }}>切换一级</Text>
+            </Pressable>
+            <CategoryGrid
+              items={kids}
+              selectedId={value}
+              onPress={(c) => choose(c.id)}
+              leading={
+                <IconCell
+                  icon={root.icon as any}
+                  color={root.color}
+                  label="全部"
+                  active={value === root.id}
+                  onPress={() => choose(root.id)}
+                />
+              }
+            />
+          </>
+        ) : (
+          <>
+            {(
+              [
+                { type: 'expense', title: '支出分类' },
+                { type: 'income', title: '收入分类' },
+              ] as const
+            ).map((g) => {
+              const group = roots.filter((c) => c.type === g.type);
+              if (!group.length) return null;
+              return (
+                <View key={g.type}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: t.sub,
+                      marginLeft: 12,
+                      marginTop: 6,
+                      marginBottom: 2,
+                    }}
+                  >
+                    {g.title}
+                  </Text>
+                  <CategoryGrid
+                    items={group}
+                    selectedId={value}
+                    onPress={(c) => {
+                      if (categories.some((x) => x.parentId === c.id && !x.archived)) {
+                        setRootId(c.id);
+                      } else {
+                        choose(c.id);
+                      }
+                    }}
+                  />
+                </View>
+              );
+            })}
+          </>
+        )}
+      </ScrollView>
+    </FilterSheet>
   );
 }

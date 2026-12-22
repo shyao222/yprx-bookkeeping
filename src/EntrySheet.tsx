@@ -17,12 +17,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from './AccountIcon';
 import { CalendarSheet } from './CalendarSheet';
+import { CategoryGrid, IconCell } from './CategoryGrid';
 import { CategoriesScreen } from './screens/Manage';
-import { PreferencesPanel } from './screens/Preferences';
+import { PreferencesScreen } from './screens/Preferences';
 import { radius, space } from './theme';
 import { useStore } from './store';
 import { Account, Category, Txn, TxnType } from './types';
-import { RoundIcon, Segmented, useTheme } from './ui';
+import { RoundIcon, Segmented, SlideOver, useTheme } from './ui';
 import {
   accountSubtitle,
   balances,
@@ -192,6 +193,13 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     setShowSecondary(false);
   };
 
+  const swapAccounts = () => {
+    if (!accountId || !toAccountId || accountId === toAccountId) return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setAccountId(toAccountId);
+    setToAccountId(accountId);
+  };
+
   const cents = parseAmount(amount);
   const selectedCat = categoryId
     ? data.categories.find((c) => c.id === categoryId && !c.archived)
@@ -351,7 +359,34 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
                     onChange={setAccountId}
                     balanceOf={(id) => bal[id] ?? 0}
                   />
-                  <Text style={[styles.label, { marginTop: 12 }]}>转入账户</Text>
+                  <View style={{ alignItems: 'center', marginVertical: 6 }}>
+                    <Pressable
+                      onPress={swapAccounts}
+                      disabled={!accountOk || !toAccountOk || accountId === toAccountId}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="交换转出和转入账户"
+                      style={({ pressed }) => ({
+                        width: 38,
+                        height: 38,
+                        borderRadius: 19,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: t.card,
+                        borderWidth: 1,
+                        borderColor: t.line,
+                        opacity:
+                          !accountOk || !toAccountOk || accountId === toAccountId
+                            ? 0.35
+                            : pressed
+                              ? 0.6
+                              : 1,
+                      })}
+                    >
+                      <Ionicons name="swap-vertical" size={20} color={t.primary} />
+                    </Pressable>
+                  </View>
+                  <Text style={styles.label}>转入账户</Text>
                   <AccountPicker
                     accounts={accounts.filter((a) => a.id !== accountId)}
                     value={toAccountId}
@@ -404,17 +439,28 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
                       showsVerticalScrollIndicator={false}
                       contentContainerStyle={{ paddingBottom: 6 }}
                     >
-                      {parents.length ? (
-                        <CategoryGrid
-                          items={parents}
-                          selectedId={parentId}
-                          onPress={pickParent}
-                        />
-                      ) : (
+                      {parents.length ? null : (
                         <Text style={styles.noCategory}>
-                          还没有分类，去右上角齿轮 → 分类管理添加
+                          还没有分类，点下方的设置添加
                         </Text>
                       )}
+                      <CategoryGrid
+                        items={parents}
+                        selectedId={parentId}
+                        onPress={pickParent}
+                        trailing={
+                          <IconCell
+                            icon="settings-outline"
+                            color={t.primary}
+                            label="设置"
+                            onPress={() => {
+                              Keyboard.dismiss();
+                              setNoteFocused(false);
+                              setCatsOpen(true);
+                            }}
+                          />
+                        }
+                      />
                     </ScrollView>
                   </View>
                 )}
@@ -504,97 +550,18 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
           onSelect={setDate}
         />
 
-        {/* 偏好设置做成弹层，避免关掉记账界面丢掉已填内容 */}
-        {prefsOpen ? (
-          <View style={[StyleSheet.absoluteFill, { zIndex: 20, elevation: 20 }]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setPrefsOpen(false)} />
-            <View
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 0,
-                maxHeight: '82%',
-                backgroundColor: t.card,
-                borderTopLeftRadius: 22,
-                borderTopRightRadius: 22,
-                paddingTop: 14,
-                paddingBottom: insets.bottom + 14,
-              }}
-            >
-              <View style={styles.prefsHead}>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>记账偏好</Text>
-                <Pressable onPress={() => setPrefsOpen(false)} hitSlop={10}>
-                  <Ionicons name="close" size={22} color={t.sub} />
-                </Pressable>
-              </View>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                <View style={{ paddingHorizontal: 16 }}>
-                  <PreferencesPanel onOpenCategories={() => setCatsOpen(true)} />
-                </View>
-              </ScrollView>
-            </View>
-          </View>
-        ) : null}
-
-        {catsOpen ? (
-          <View style={[StyleSheet.absoluteFill, { zIndex: 30, elevation: 30 }]}>
-            <CategoriesScreen onBack={() => setCatsOpen(false)} />
-          </View>
-        ) : null}
+        {/* 整页滑入，避免关掉记账界面丢掉已填内容 */}
+        <SlideOver visible={prefsOpen} zIndex={20}>
+          <PreferencesScreen
+            onBack={() => setPrefsOpen(false)}
+            onOpenCategories={() => setCatsOpen(true)}
+          />
+        </SlideOver>
+        <SlideOver visible={catsOpen} zIndex={30}>
+          <CategoriesScreen onBack={() => setCatsOpen(false)} />
+        </SlideOver>
       </View>
     </Modal>
-  );
-}
-
-function CategoryGrid({
-  items,
-  selectedId,
-  onPress,
-}: {
-  items: Category[];
-  selectedId?: string;
-  onPress: (c: Category) => void;
-}) {
-  const t = useTheme();
-  return (
-    <View style={styles.grid}>
-      {items.map((c) => {
-        const active = c.id === selectedId;
-        return (
-          <Pressable
-            key={c.id}
-            onPress={() => {
-              Keyboard.dismiss();
-              onPress(c);
-            }}
-            style={styles.catCell}
-          >
-            <View
-              style={{
-                borderRadius: 999,
-                padding: 2,
-                borderWidth: 2,
-                borderColor: active ? c.color : 'transparent',
-              }}
-            >
-              <RoundIcon name={c.icon as any} color={c.color} size={40} iconSize={20} />
-            </View>
-            <Text
-              style={{
-                fontSize: 10.5,
-                marginTop: 3,
-                color: active ? t.text : t.sub,
-                fontWeight: active ? '600' : '400',
-              }}
-              numberOfLines={1}
-            >
-              {c.name}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
   );
 }
 
@@ -887,17 +854,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     paddingVertical: 4,
   },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 4,
-    paddingVertical: 4,
-  },
-  catCell: {
-    width: '19.8%',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
   accountBtn: {
     height: 52,
     borderRadius: radius.md,
@@ -933,13 +889,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  prefsHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginBottom: 14,
   },
   pickerHead: {
     flexDirection: 'row',

@@ -7,18 +7,17 @@ import { useStore } from '../store';
 import { toCSV } from '../utils';
 
 /**
- * 设置页：由各 Tab 右上角的「我的」按钮进入。
+ * 设置页：由各 Tab 右上角的设置按钮进入。
  * 分类管理、导入账单 CSV、导出 CSV、备份与恢复（独立页面）、外观。
+ * 记账偏好只从记账界面右上角进入。
  */
 export function SettingsScreen({
   onBack,
-  onOpenPrefs,
   onOpenCategories,
   onOpenImport,
   onOpenBackup,
 }: {
   onBack: () => void;
-  onOpenPrefs: () => void;
   onOpenCategories: () => void;
   onOpenImport: () => void;
   onOpenBackup: () => void;
@@ -52,37 +51,26 @@ export function SettingsScreen({
         <View style={{ paddingHorizontal: 16, marginTop: 4 }}>
           <Card style={{ padding: 0, overflow: 'hidden' }}>
             <RowItem
-              icon="options-outline"
-              title="记账偏好"
-              value={data.settings.timePrecision === 'minute' ? '时间到分钟' : '只记日期'}
-              onPress={onOpenPrefs}
-            />
-            <Divider />
-            <RowItem
               icon="pricetags-outline"
               title="分类管理"
-              value={`${data.categories.filter((c) => !c.archived).length} 个`}
               onPress={onOpenCategories}
             />
             <Divider />
             <RowItem
               icon="cloud-download-outline"
               title="导入账单"
-              value="CSV"
               onPress={onOpenImport}
             />
             <Divider />
             <RowItem
               icon="share-outline"
               title="导出 CSV"
-              value={`${data.txns.length} 笔`}
               onPress={exportCsv}
             />
             <Divider />
             <RowItem
               icon="time-outline"
               title="备份与恢复"
-              value={data.settings.backup.auto ? '自动 · 本机' : '手动 · 本机'}
               onPress={onOpenBackup}
             />
           </Card>
@@ -106,7 +94,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.6.0
+          一贫如洗 · yprx 1.7.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机

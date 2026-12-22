@@ -136,6 +136,8 @@ type StoreValue = {
   updateCategory: (id: string, patch: Partial<Category>) => void;
   removeCategory: (id: string) => 'deleted' | 'archived';
   moveCategory: (id: string, dir: -1 | 1) => void;
+  /** 拖拽排序：把分类移动到同级的 targetId 位置 */
+  reorderCategory: (id: string, targetId: string) => void;
   addAccount: (input: Omit<Account, 'id' | 'sort'>) => void;
   updateAccount: (id: string, patch: Partial<Account>) => void;
   removeAccount: (id: string) => 'deleted' | 'archived';
@@ -317,6 +319,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (c.id === swap.id) return { ...c, sort: cat.sort };
           return c;
         }),
+      };
+    });
+  }, []);
+
+  const reorderCategory = useCallback((id: string, targetId: string) => {
+    setData((d) => {
+      const cat = d.categories.find((c) => c.id === id);
+      if (!cat || id === targetId) return d;
+      const same = d.categories
+        .filter((c) => c.type === cat.type && (c.parentId ?? '') === (cat.parentId ?? ''))
+        .sort((a, b) => a.sort - b.sort);
+      const from = same.findIndex((c) => c.id === id);
+      const to = same.findIndex((c) => c.id === targetId);
+      if (from < 0 || to < 0) return d;
+      const order = [...same];
+      const [moved] = order.splice(from, 1);
+      order.splice(to, 0, moved);
+      const sortById = new Map(order.map((c, i) => [c.id, i]));
+      return {
+        ...d,
+        categories: d.categories.map((c) =>
+          sortById.has(c.id) ? { ...c, sort: sortById.get(c.id) as number } : c,
+        ),
       };
     });
   }, []);
@@ -507,6 +532,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateCategory,
       removeCategory,
       moveCategory,
+      reorderCategory,
       addAccount,
       updateAccount,
       removeAccount,
@@ -529,6 +555,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateCategory,
       removeCategory,
       moveCategory,
+      reorderCategory,
       addAccount,
       updateAccount,
       removeAccount,

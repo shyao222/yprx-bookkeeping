@@ -1,9 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   LayoutAnimation,
+  LayoutChangeEvent,
   Modal,
+  PanResponder,
+  PanResponderGestureState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,25 +23,121 @@ import { COLOR_CHOICES, ICON_CHOICES } from '../seed';
 import { childrenOf } from '../utils';
 
 type EditorTarget = { category: Category | null; parent: Category | null; type: 'expense' | 'income' };
+type LayoutRect = { x: number; y: number; width: number; height: number };
+type DragInfo = {
+  key: string;
+  kind: 'root' | 'child';
+  type: 'expense' | 'income';
+  parentId?: string;
+  id: string;
+  ids: string[];
+  rect: LayoutRect;
+};
 
 export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { data, addCategory, updateCategory, removeCategory, moveCategory } = useStore();
+  const { data, addCategory, updateCategory, removeCategory, reorderCategory } = useStore();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [target, setTarget] = useState<EditorTarget | null>(null);
-  /** 排序模式：显示一级、二级分类的上下移动按钮 */
+  /** 排序模式：分类右侧显示三根横杠，按住拖动调整同级顺序 */
   const [sorting, setSorting] = useState(false);
-
-  const move = (id: string, dir: -1 | 1) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    moveCategory(id, dir);
-  };
+  const [drag, setDrag] = useState<string | null>(null);
+  const [dropKey, setDropKey] = useState<string | null>(null);
+  const dragRef = useRef<DragInfo | null>(null);
+  const layouts = useRef<Record<string, LayoutRect>>({});
+  const dragPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
 
   const groups: { type: 'expense' | 'income'; title: string }[] = [
     { type: 'expense', title: '支出分类' },
     { type: 'income', title: '收入分类' },
   ];
+
+  const rootKey = (type: 'expense' | 'income', id: string) => `r:${type}:${id}`;
+  const childKey = (parentId: string, id: string) => `c:${parentId}:${id}`;
+
+  const saveLayout = (key: string, e: LayoutChangeEvent) => {
+    const { x, y, width, height } = e.nativeEvent.layout;
+    layouts.current[key] = { x, y, width, height };
+  };
+
+  const resetDrag = () => {
+    dragRef.current = null;
+    dragPan.setValue({ x: 0, y: 0 });
+    setDrag(null);
+    setDropKey(null);
+  };
+
+  const keyOfSibling = (info: DragInfo, id: string) =>
+    info.kind === 'root'
+      ? rootKey(info.type, id)
+      : childKey(info.parentId ?? '', id);
+
+  /** 把拖拽中的分类中心 / 一级分类标题中心换算成屏幕内的位置，找最近的同级项 */
+  const findTargetKey = (info: DragInfo, dx: number, dy: number) => {
+    const px = info.rect.x + info.rect.width / 2 + dx;
+    const py =
+      (info.kind === 'root' ? info.rect.y + 27 : info.rect.y + info.rect.height / 2) + dy;
+    let nearestKey = info.key;
+    let nearestDist = Number.POSITIVE_INFINITY;
+    for (const id of info.ids) {
+      const key = keyOfSibling(info, id);
+      const rect = layouts.current[key] ?? (id === info.id ? info.rect : undefined);
+      if (!rect) continue;
+      if (px >= rect.x && px <= rect.x + rect.width && py >= rect.y && py <= rect.y + rect.height) {
+        return key;
+      }
+      const cx = rect.x + rect.width / 2;
+      const cy = rect.y + rect.height / 2;
+      const dist = (cx - px) * (cx - px) + (cy - py) * (cy - py);
+      if (dist < nearestDist) {
+        nearestDist = dist;
+        nearestKey = key;
+      }
+    }
+    return nearestKey;
+  };
+
+  const beginDrag = (info: Omit<DragInfo, 'rect'>) => {
+    if (!sorting) return;
+    const rect = layouts.current[info.key];
+    if (!rect) return;
+    dragRef.current = { ...info, rect };
+    dragPan.setValue({ x: 0, y: 0 });
+    setDropKey(null);
+    setDrag(info.key);
+  };
+
+  const moveDrag = (gs: PanResponderGestureState) => {
+    const info = dragRef.current;
+    if (!info) return;
+    dragPan.setValue({ x: gs.dx, y: gs.dy });
+    const key = findTargetKey(info, gs.dx, gs.dy);
+    const next = key === info.key ? null : key;
+    setDropKey((prev) => (prev === next ? prev : next));
+  };
+
+  const endDrag = (gs: PanResponderGestureState) => {
+    const info = dragRef.current;
+    if (!info) {
+      resetDrag();
+      return;
+    }
+    const targetKey = findTargetKey(info, gs.dx, gs.dy);
+    if (targetKey !== info.key) {
+      const targetId = info.ids.find((id) => keyOfSibling(info, id) === targetKey);
+      if (targetId) {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        reorderCategory(info.id, targetId);
+      }
+    }
+    resetDrag();
+  };
+
+  const toggleSort = () => {
+    if (sorting) resetDrag();
+    setSorting((v) => !v);
+  };
 
   return (
     <Screen>
@@ -49,45 +149,74 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
           </Pressable>
         }
         right={
-          <Pressable onPress={() => setSorting((v) => !v)} hitSlop={10}>
-            <Text style={{ fontSize: 15, fontWeight: '600', color: t.primary }}>
-              {sorting ? '完成' : '排序'}
-            </Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Pressable onPress={toggleSort} hitSlop={10}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: t.primary }}>
+                {sorting ? '完成' : '排序'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setTarget({ category: null, parent: null, type: 'expense' })}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="新增分类"
+            >
+              <Ionicons name="add" size={30} color={t.primary} />
+            </Pressable>
+          </View>
         }
       />
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+      <ScrollView
+        scrollEnabled={!drag}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+      >
         {groups.map((g) => {
           const roots = data.categories
             .filter((c) => c.type === g.type && !c.parentId && !c.archived)
             .sort((a, b) => a.sort - b.sort);
           return (
             <View key={g.type} style={{ paddingHorizontal: 16, marginTop: 12 }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 8,
-                  paddingHorizontal: 4,
-                }}
-              >
+              <View style={{ marginBottom: 8, paddingHorizontal: 4 }}>
                 <Text style={{ fontSize: 13, color: t.sub }}>{g.title}</Text>
-                <Pressable
-                  onPress={() => setTarget({ category: null, parent: null, type: g.type })}
-                  hitSlop={8}
-                >
-                  <Ionicons name="add" size={20} color={t.primary} />
-                </Pressable>
               </View>
 
               <Card style={{ padding: 0, overflow: 'hidden' }}>
                 {roots.map((root, i) => {
                   const kids = childrenOf(data, root.id);
                   const open = !!expanded[root.id];
+                  const rKey = rootKey(g.type, root.id);
+                  const rootInfo = {
+                    key: rKey,
+                    kind: 'root' as const,
+                    type: g.type,
+                    id: root.id,
+                    ids: roots.map((x) => x.id),
+                  };
+                  const dragging = drag === rKey;
                   return (
-                    <View key={root.id}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
+                    <Animated.View
+                      key={root.id}
+                      onLayout={(e) => saveLayout(rKey, e)}
+                      style={
+                        dragging
+                          ? [
+                              styles.draggingRoot,
+                              {
+                                backgroundColor: t.card,
+                                transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
+                              },
+                            ]
+                          : undefined
+                      }
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          paddingHorizontal: 16,
+                          backgroundColor: dropKey === rKey ? t.primarySoft : 'transparent',
+                        }}
+                      >
                         <Pressable
                           onPress={() => {
                             if (sorting) {
@@ -125,15 +254,12 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                         </Pressable>
                         {sorting ? (
                           <>
-                            <SortButton
-                              icon="chevron-up"
-                              disabled={i === 0}
-                              onPress={() => move(root.id, -1)}
-                            />
-                            <SortButton
-                              icon="chevron-down"
-                              disabled={i === roots.length - 1}
-                              onPress={() => move(root.id, 1)}
+                            <DragHandle
+                              active={dragging}
+                              onStart={() => beginDrag(rootInfo)}
+                              onMove={moveDrag}
+                              onEnd={endDrag}
+                              onCancel={resetDrag}
                             />
                             {kids.length ? (
                               <Pressable
@@ -193,46 +319,64 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
 
                       {open ? (
                         <View style={styles.kidGrid}>
-                          {kids.map((kid, kidIndex) => (
-                            <View key={kid.id} style={styles.kidCell}>
-                              <Pressable
-                                onPress={() => {
-                                  if (sorting) return;
-                                  setTarget({ category: kid, parent: root, type: kid.type });
-                                }}
-                                style={{ alignItems: 'center' }}
+                          {kids.map((kid) => {
+                            const kKey = childKey(root.id, kid.id);
+                            const childInfo = {
+                              key: kKey,
+                              kind: 'child' as const,
+                              type: g.type,
+                              parentId: root.id,
+                              id: kid.id,
+                              ids: kids.map((x) => x.id),
+                            };
+                            const draggingKid = drag === kKey;
+                            return (
+                              <Animated.View
+                                key={kid.id}
+                                onLayout={(e) => saveLayout(kKey, e)}
+                                style={[
+                                  styles.kidCell,
+                                  dropKey === kKey && { backgroundColor: t.primarySoft, borderRadius: 16 },
+                                  draggingKid && {
+                                    ...styles.draggingChild,
+                                    backgroundColor: t.card,
+                                    transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
+                                  },
+                                ]}
                               >
-                                <RoundIcon
-                                  name={kid.icon as any}
-                                  color={kid.color}
-                                  size={44}
-                                  iconSize={21}
-                                />
-                                <Text
-                                  style={{ fontSize: 10.5, color: t.text, marginTop: 4 }}
-                                  numberOfLines={1}
+                                <Pressable
+                                  onPress={() => {
+                                    if (sorting) return;
+                                    setTarget({ category: kid, parent: root, type: kid.type });
+                                  }}
+                                  style={{ alignItems: 'center' }}
                                 >
-                                  {kid.name}
-                                </Text>
-                              </Pressable>
-                              {sorting ? (
-                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                  <SortButton
-                                    icon="chevron-up"
-                                    small
-                                    disabled={kidIndex === 0}
-                                    onPress={() => move(kid.id, -1)}
+                                  <RoundIcon
+                                    name={kid.icon as any}
+                                    color={kid.color}
+                                    size={44}
+                                    iconSize={21}
                                   />
-                                  <SortButton
-                                    icon="chevron-down"
+                                  <Text
+                                    style={{ fontSize: 10.5, color: t.text, marginTop: 4 }}
+                                    numberOfLines={1}
+                                  >
+                                    {kid.name}
+                                  </Text>
+                                </Pressable>
+                                {sorting ? (
+                                  <DragHandle
                                     small
-                                    disabled={kidIndex === kids.length - 1}
-                                    onPress={() => move(kid.id, 1)}
+                                    active={draggingKid}
+                                    onStart={() => beginDrag(childInfo)}
+                                    onMove={moveDrag}
+                                    onEnd={endDrag}
+                                    onCancel={resetDrag}
                                   />
-                                </View>
-                              ) : null}
-                            </View>
-                          ))}
+                                ) : null}
+                              </Animated.View>
+                            );
+                          })}
                           {sorting ? null : (
                             <Pressable
                               onPress={() =>
@@ -261,7 +405,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                       ) : null}
 
                       {i < roots.length - 1 || open ? <Divider /> : null}
-                    </View>
+                    </Animated.View>
                   );
                 })}
               </Card>
@@ -270,8 +414,8 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
         })}
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 20 }}>
           {sorting
-            ? '点上下箭头调整一级、二级分类顺序；完成后点右上角「完成」'
-            : '点一级分类展开二级图标；点右上角「排序」可调整顺序'}
+            ? '按住三根横杠拖动调整同级顺序；点一级分类可展开二级分类。完成后点右上角「完成」'
+            : '点一级分类展开二级图标；点右上角「排序」后按住三根横杠拖动排序'}
         </Text>
       </ScrollView>
 
@@ -295,35 +439,60 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
           setTarget(null);
           if (result === 'archived') Alert.alert('已归档', '该分类已有记录，已从选单中隐藏');
         }}
-        onMove={(dir) => target?.category && moveCategory(target.category.id, dir)}
       />
     </Screen>
   );
 }
 
-function SortButton({
-  icon,
-  onPress,
-  disabled,
+/** 三根横杠拖拽把手：按住后上下 / 斜向拖动调整同级顺序 */
+function DragHandle({
+  active,
   small,
+  onStart,
+  onMove,
+  onEnd,
+  onCancel,
 }: {
-  icon: 'chevron-up' | 'chevron-down';
-  onPress: () => void;
-  disabled?: boolean;
+  active?: boolean;
   small?: boolean;
+  onStart: () => void;
+  onMove: (gs: PanResponderGestureState) => void;
+  onEnd: (gs: PanResponderGestureState) => void;
+  onCancel: () => void;
 }) {
   const t = useTheme();
+  const latest = useRef({ onStart, onMove, onEnd, onCancel });
+  latest.current = { onStart, onMove, onEnd, onCancel };
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
+      onMoveShouldSetPanResponderCapture: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => latest.current.onStart(),
+      onPanResponderMove: (_e, gs) => latest.current.onMove(gs),
+      onPanResponderRelease: (_e, gs) => latest.current.onEnd(gs),
+      onPanResponderTerminate: () => latest.current.onCancel(),
+    }),
+  ).current;
+
   return (
-    <Pressable
-      onPress={disabled ? undefined : onPress}
-      disabled={disabled}
-      hitSlop={small ? 4 : 8}
-      accessibilityRole="button"
-      accessibilityLabel={icon === 'chevron-up' ? '上移' : '下移'}
-      style={{ padding: small ? 4 : 6, opacity: disabled ? 0.25 : 1 }}
+    <View
+      {...pan.panHandlers}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="按住拖动排序"
+      style={{
+        padding: small ? 4 : 8,
+        borderRadius: 14,
+        backgroundColor: active ? t.primarySoft : 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
-      <Ionicons name={icon} size={small ? 15 : 18} color={t.primary} />
-    </Pressable>
+      <Ionicons name="reorder-three" size={small ? 20 : 24} color={active ? t.primary : t.sub} />
+    </View>
   );
 }
 
@@ -333,14 +502,12 @@ function CategoryEditor({
   onSave,
   onAddChild,
   onDelete,
-  onMove,
 }: {
   target: EditorTarget | null;
   onClose: () => void;
   onSave: (p: { name: string; type: 'expense' | 'income'; icon: string; color: string }) => void;
   onAddChild: () => void;
   onDelete: () => void;
-  onMove: (dir: -1 | 1) => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -531,10 +698,6 @@ function CategoryEditor({
                     onPress={onAddChild}
                   />
                 ) : null}
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Button title="上移" kind="ghost" style={{ flex: 1, height: 42 }} onPress={() => onMove(-1)} />
-                  <Button title="下移" kind="ghost" style={{ flex: 1, height: 42 }} onPress={() => onMove(1)} />
-                </View>
                 <Button
                   title="删除分类"
                   kind="danger"
@@ -557,6 +720,22 @@ function CategoryEditor({
 }
 
 const styles = StyleSheet.create({
+  draggingRoot: {
+    zIndex: 10,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  draggingChild: {
+    zIndex: 10,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+  },
   kidGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

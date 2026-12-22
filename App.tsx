@@ -21,7 +21,6 @@ import { BackupScreen } from './src/screens/Backup';
 import { ImportScreen } from './src/screens/Import';
 import { LedgerScreen } from './src/screens/Ledger';
 import { CategoriesScreen } from './src/screens/Manage';
-import { PreferencesScreen } from './src/screens/Preferences';
 import { SettingsScreen } from './src/screens/Settings';
 import { StatsScreen } from './src/screens/Stats';
 import { StoreProvider, useStore } from './src/store';
@@ -30,7 +29,7 @@ import { Txn } from './src/types';
 import { PageTransition, ThemeProvider, useTheme } from './src/ui';
 
 type TabKey = 'ledger' | 'assets' | 'stats';
-type SubKey = 'settings' | 'prefs' | 'categories' | 'import' | 'backup';
+type SubKey = 'settings' | 'categories' | 'import' | 'backup';
 
 const TABS: {
   key: TabKey;
@@ -176,18 +175,11 @@ function Root() {
         <BackupScreen onBack={popSub} />
       </PageTransition>
     );
-  } else if (sub === 'prefs') {
-    content = (
-      <PageTransition key={subKey} mode={navMode}>
-        <PreferencesScreen onBack={popSub} onOpenCategories={() => pushSub('categories')} />
-      </PageTransition>
-    );
   } else if (sub === 'settings') {
     content = (
       <PageTransition key={subKey} mode={navMode}>
         <SettingsScreen
           onBack={popSub}
-          onOpenPrefs={() => pushSub('prefs')}
           onOpenCategories={() => pushSub('categories')}
           onOpenImport={() => pushSub('import')}
           onOpenBackup={() => pushSub('backup')}
