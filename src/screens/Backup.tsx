@@ -4,15 +4,8 @@ import { File as FsFile, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Alert, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Divider, Header, RowItem, Screen, Segmented, useTheme } from '../ui';
 import { useStore } from '../store';
@@ -40,6 +33,7 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
     setSettings,
     listSnapshots,
     restoreSnapshot,
+    deleteSnapshot,
     backupNow,
     replaceData,
   } = useStore();
@@ -52,6 +46,24 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
 
   const refresh = async () => setSnaps(await listSnapshots());
+
+  const removeSnapshot = (s: { key: string; day: string }) => {
+    Alert.alert('删除这份快照？', `${s.day} 的本机快照会从手机上删除，删除后无法再恢复。`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteSnapshot(s.key);
+            await refresh();
+          } catch (e) {
+            Alert.alert('删除失败', String((e as Error)?.message ?? e));
+          }
+        },
+      },
+    ]);
+  };
 
   useEffect(() => {
     refresh();
@@ -225,41 +237,57 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
               snaps.map((s, i) => (
                 <View key={s.key}>
                   {i > 0 ? <Divider /> : null}
-                  <Pressable
-                    onPress={() =>
-                      Alert.alert('恢复备份', `用 ${s.day} 的数据覆盖当前数据？`, [
-                        { text: '取消', style: 'cancel' },
-                        {
-                          text: '恢复',
-                          style: 'destructive',
-                          onPress: async () => {
-                            try {
-                              await restoreSnapshot(s.key);
-                              Alert.alert('已恢复', `已恢复到 ${s.day} 的备份`);
-                            } catch (e) {
-                              Alert.alert('恢复失败', '备份文件已损坏');
-                            }
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Pressable
+                      onPress={() =>
+                        Alert.alert('恢复备份', `用 ${s.day} 的数据覆盖当前数据？`, [
+                          { text: '取消', style: 'cancel' },
+                          {
+                            text: '恢复',
+                            style: 'destructive',
+                            onPress: async () => {
+                              try {
+                                await restoreSnapshot(s.key);
+                                Alert.alert('已恢复', `已恢复到 ${s.day} 的备份`);
+                              } catch (e) {
+                                Alert.alert('恢复失败', '备份文件已损坏');
+                              }
+                            },
                           },
-                        },
-                      ])
-                    }
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      paddingHorizontal: 16,
-                      paddingVertical: 12,
-                      opacity: pressed ? 0.6 : 1,
-                    })}
-                  >
-                    <Ionicons name="time-outline" size={16} color={t.sub} />
-                    <Text style={{ fontSize: 14, color: t.text, marginLeft: 8, flex: 1 }}>
-                      {s.day}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: t.sub }}>
-                      {fmtBytes(s.bytes)} · {s.txns} 笔
-                    </Text>
-                    <Text style={{ fontSize: 13, color: t.primary, marginLeft: 12 }}>恢复</Text>
-                  </Pressable>
+                        ])
+                      }
+                      style={({ pressed }) => ({
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingLeft: 16,
+                        paddingVertical: 12,
+                        opacity: pressed ? 0.6 : 1,
+                      })}
+                    >
+                      <Ionicons name="time-outline" size={16} color={t.sub} />
+                      <Text style={{ fontSize: 14, color: t.text, marginLeft: 8, flex: 1 }}>
+                        {s.day}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: t.sub }}>
+                        {fmtBytes(s.bytes)} · {s.txns} 笔
+                      </Text>
+                      <Text style={{ fontSize: 13, color: t.primary, marginLeft: 12 }}>恢复</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => removeSnapshot(s)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`删除 ${s.day} 的快照`}
+                      style={({ pressed }) => ({
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        opacity: pressed ? 0.5 : 1,
+                      })}
+                    >
+                      <Ionicons name="trash-outline" size={18} color={t.sub} />
+                    </Pressable>
+                  </View>
                 </View>
               ))
             )}

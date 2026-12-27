@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Alert, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
+import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Divider, Header, RowItem, Screen, Segmented, useTheme } from '../ui';
 import { useStore } from '../store';
@@ -94,7 +95,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.7.0
+          一贫如洗 · yprx 1.8.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机

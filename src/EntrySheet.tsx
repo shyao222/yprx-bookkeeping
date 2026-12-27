@@ -1,19 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
-  Keyboard,
-  KeyboardAvoidingView,
-  LayoutAnimation,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Alert, Keyboard, KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from './AccountIcon';
 import { CalendarSheet } from './CalendarSheet';
@@ -167,7 +156,8 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     setAccountId(initialAcc);
     setToAccountId(txn?.toAccountId ?? accounts[1]?.id ?? firstAcc);
     setNote(txn?.note ?? '');
-    setDate(txn ? new Date(txn.occurredAt) : new Date());
+    const initialDate = txn ? new Date(txn.occurredAt) : new Date();
+    setDate(Number.isNaN(initialDate.getTime()) ? new Date() : initialDate);
     setCalendarOpen(false);
     setPrefsOpen(false);
     setCatsOpen(false);
@@ -287,7 +277,8 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   const accent =
     type === 'expense' ? t.expense : type === 'income' ? t.income : t.primary;
   const dateText = `${date.getMonth() + 1}月${date.getDate()}日`;
-  const dateLabel = precise ? `${dateText} ${timeOf(date.toISOString())}` : dateText;
+  // 日期后面直接带小时分钟（不换行），不必再点进日历才能看到时间
+  const dateLabel = `${dateText}\u00A0${timeOf(date.toISOString())}`;
 
   return (
     <Modal
@@ -426,6 +417,18 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
                               setNoteFocused(false);
                               setCategoryId(c.id);
                             }}
+                            trailing={
+                              <IconCell
+                                icon="settings-outline"
+                                color={t.primary}
+                                label="设置"
+                                onPress={() => {
+                                  Keyboard.dismiss();
+                                  setNoteFocused(false);
+                                  setCatsOpen(true);
+                                }}
+                              />
+                            }
                           />
                         ) : (
                           <Text style={styles.emptyGrid}>这个一级分类下没有可选的二级分类</Text>
@@ -478,22 +481,21 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
             )}
 
             <View style={[styles.amountCard, { backgroundColor: t.card }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-                <Text style={{ fontSize: 22, fontWeight: '700', color: accent, marginRight: 3 }}>¥</Text>
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 38,
-                    fontWeight: '700',
-                    color: accent,
-                    letterSpacing: -0.5,
-                  }}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                >
-                  {shownAmount}
-                </Text>
-              </View>
+              {/* ￥ 和数字放在同一个 Text 里，基线由系统自然对齐 */}
+              <Text
+                style={{
+                  fontSize: 38,
+                  fontWeight: '700',
+                  color: accent,
+                  letterSpacing: -0.5,
+                }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.4}
+              >
+                <Text style={{ fontSize: 22 }}>¥</Text>
+                {shownAmount}
+              </Text>
               <View style={styles.amountMeta}>
                 <Pressable
                   onPress={() => {

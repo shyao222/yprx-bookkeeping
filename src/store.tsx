@@ -141,6 +141,8 @@ type StoreValue = {
   addAccount: (input: Omit<Account, 'id' | 'sort'>) => void;
   updateAccount: (id: string, patch: Partial<Account>) => void;
   removeAccount: (id: string) => 'deleted' | 'archived';
+  /** 拖拽排序：把账户移动到另外两个有效账户之间的位置 */
+  reorderAccount: (id: string, targetId: string) => void;
   setSettings: (patch: Partial<Settings>) => void;
   replaceData: (d: AppData) => void;
   importTxns: (input: {
@@ -152,6 +154,8 @@ type StoreValue = {
   undoImport: (id: string) => number;
   listSnapshots: () => Promise<{ key: string; day: string; bytes: number; txns: number }[]>;
   restoreSnapshot: (key: string) => Promise<void>;
+  /** 直接删掉一份本机快照 */
+  deleteSnapshot: (key: string) => Promise<void>;
   backupNow: () => Promise<void>;
 };
 
@@ -376,6 +380,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return 'deleted';
   }, []);
 
+  /** 账户拖拽排序：只在当前显示的有效账户里调整顺序，隐藏 / 归档账户不受影响 */
+  const reorderAccount = useCallback((id: string, targetId: string) => {
+    setData((d) => {
+      const acc = d.accounts.find((a) => a.id === id);
+      if (!acc || id === targetId) return d;
+      const active = d.accounts
+        .filter((a) => !a.hidden && !a.archived)
+        .sort((a, b) => a.sort - b.sort);
+      const from = active.findIndex((a) => a.id === id);
+      const to = active.findIndex((a) => a.id === targetId);
+      if (from < 0 || to < 0) return d;
+      const order = [...active];
+      const [moved] = order.splice(from, 1);
+      order.splice(to, 0, moved);
+      // 隐藏 / 归档账户排在有效账户之后，并统一重排 sort 避免出现重复值
+      const rest = d.accounts
+        .filter((a) => a.hidden || a.archived)
+        .sort((a, b) => a.sort - b.sort);
+      const all = [...order, ...rest];
+      const sortById = new Map(all.map((a, i) => [a.id, i]));
+      return {
+        ...d,
+        accounts: d.accounts.map((a) => ({
+          ...a,
+          sort: sortById.get(a.id) ?? a.sort,
+        })),
+      };
+    });
+  }, []);
+
   const setSettings = useCallback((patch: Partial<Settings>) => {
     setData((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
   }, []);
@@ -513,6 +547,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setData(migrate(JSON.parse(raw)));
   }, []);
 
+  const deleteSnapshot = useCallback(async (key: string) => {
+    await AsyncStorage.removeItem(key);
+    // 删掉当天的快照后，下一次改动仍允许重新生成
+    snapDayRef.current = '';
+  }, []);
+
   const backupNow = useCallback(async () => {
     await AsyncStorage.removeItem(`${SNAP}${ymd(new Date())}`);
     snapDayRef.current = '';
@@ -536,12 +576,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addAccount,
       updateAccount,
       removeAccount,
+      reorderAccount,
       setSettings,
       replaceData,
       importTxns,
       undoImport,
       listSnapshots,
       restoreSnapshot,
+      deleteSnapshot,
       backupNow,
     }),
     [
@@ -559,12 +601,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addAccount,
       updateAccount,
       removeAccount,
+      reorderAccount,
       setSettings,
       replaceData,
       importTxns,
       undoImport,
       listSnapshots,
       restoreSnapshot,
+      deleteSnapshot,
       backupNow,
     ],
   );

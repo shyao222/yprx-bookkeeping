@@ -25,8 +25,17 @@ export function shiftMonth(key: string, delta: number): string {
   return monthOf(d);
 }
 
+/** 本地日历日 / 月：occurredAt 是 UTC ISO，按本地时区还原成用户记账时选的日期 */
+export function dayKeyOf(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return ymd(d);
+}
+
 export function monthKeyOf(iso: string): string {
-  return iso.slice(0, 7);
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 7);
+  return monthOf(d);
 }
 
 export function timeOf(iso: string): string {
@@ -119,6 +128,23 @@ export function monthTotals(data: AppData, month: string): { expense: number; in
   return { expense, income };
 }
 
+/** 按日期范围（含首尾，day key 字符串比较）汇总支出 / 收入 */
+export function totalsInRange(
+  data: AppData,
+  start: string,
+  end: string,
+): { expense: number; income: number } {
+  let expense = 0;
+  let income = 0;
+  for (const t of data.txns) {
+    const day = dayKeyOf(t.occurredAt);
+    if (day < start || day > end) continue;
+    if (t.type === 'expense') expense += t.amount;
+    else if (t.type === 'income') income += t.amount;
+  }
+  return { expense, income };
+}
+
 /* ---------- 分类层级 ---------- */
 
 export function categoryById(data: AppData, id?: string): Category | undefined {
@@ -162,11 +188,17 @@ export type CategoryStat = {
 };
 
 /** 按父分类聚合，子分类作为明细 */
-export function categoryTotals(data: AppData, month: string, type: 'expense' | 'income'): CategoryStat[] {
+export function categoryTotalsInRange(
+  data: AppData,
+  start: string,
+  end: string,
+  type: 'expense' | 'income',
+): CategoryStat[] {
   const leaf = new Map<string, number>();
   for (const t of data.txns) {
     if (t.type !== type) continue;
-    if (monthKeyOf(t.occurredAt) !== month) continue;
+    const day = dayKeyOf(t.occurredAt);
+    if (day < start || day > end) continue;
     if (!t.categoryId) continue;
     leaf.set(t.categoryId, (leaf.get(t.categoryId) ?? 0) + t.amount);
   }
@@ -188,6 +220,16 @@ export function categoryTotals(data: AppData, month: string, type: 'expense' | '
   const list = [...roots.values()];
   for (const e of list) e.children.sort((a, b) => b.total - a.total);
   return list.sort((a, b) => b.total - a.total);
+}
+
+export function categoryTotals(data: AppData, month: string, type: 'expense' | 'income'): CategoryStat[] {
+  const [y, m] = month.split('-').map(Number);
+  return categoryTotalsInRange(
+    data,
+    `${month}-01`,
+    ymd(new Date(y, m, 0)),
+    type,
+  );
 }
 
 export function lastMonths(

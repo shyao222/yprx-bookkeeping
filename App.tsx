@@ -3,16 +3,8 @@ import { BlurView, BlurTargetView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  BackHandler,
-  LayoutAnimation,
-  Platform,
-  Pressable,
-  Text,
-  UIManager,
-  View,
-  useColorScheme,
-} from 'react-native';
+  ActivityIndicator, BackHandler, LayoutAnimation, Platform, Pressable, UIManager, View, useColorScheme } from 'react-native';
+import { Text } from './src/Text';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountDetailScreen } from './src/screens/AccountDetail';
 import { EntrySheet } from './src/EntrySheet';

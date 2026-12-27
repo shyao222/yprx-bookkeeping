@@ -1,21 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
-  Pressable,
-  ScrollView,
-  SectionList,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Modal, Pressable, ScrollView, SectionList, TextInput, View } from 'react-native';
+import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from '../AccountIcon';
 import { CategoryGrid, IconCell } from '../CategoryGrid';
 import { Card, Empty, MonthSwitcher, RoundIcon, Screen, SettingsButton, TxnRow, useTheme } from '../ui';
 import { useStore } from '../store';
 import { Account, Category, Txn } from '../types';
-import { dayLabel, money, monthKeyOf, monthOf, sortTxns, subtreeIds } from '../utils';
+import { dayKeyOf, dayLabel, money, monthKeyOf, monthOf, sortTxns, subtreeIds } from '../utils';
 
 type Section = { key: string; total: number; data: Txn[] };
 type Filter = 'all' | 'expense' | 'income' | 'transfer';
@@ -30,26 +24,31 @@ export function LedgerScreen({
   const t = useTheme();
   const { data } = useStore();
   const [month, setMonth] = useState(monthOf(new Date()));
+  /** true：不再限制月份，按当前搜索 / 类型 / 账户 / 分类查全部记录 */
+  const [allTime, setAllTime] = useState(false);
   const [type, setType] = useState<Filter>('all');
   const [accountId, setAccountId] = useState<string | undefined>();
   const [categoryId, setCategoryId] = useState<string | undefined>();
   const [query, setQuery] = useState('');
   const [picker, setPicker] = useState<null | 'account' | 'category'>(null);
 
-  const monthTxns = useMemo(
-    () => data.txns.filter((txn) => monthKeyOf(txn.occurredAt) === month),
-    [data.txns, month],
+  const scopedTxns = useMemo(
+    () =>
+      allTime
+        ? data.txns
+        : data.txns.filter((txn) => monthKeyOf(txn.occurredAt) === month),
+    [data.txns, month, allTime],
   );
 
-  const totalExpense = monthTxns.reduce((s, x) => s + (x.type === 'expense' ? x.amount : 0), 0);
-  const totalIncome = monthTxns.reduce((s, x) => s + (x.type === 'income' ? x.amount : 0), 0);
+  const totalExpense = scopedTxns.reduce((s, x) => s + (x.type === 'expense' ? x.amount : 0), 0);
+  const totalIncome = scopedTxns.reduce((s, x) => s + (x.type === 'income' ? x.amount : 0), 0);
   const net = totalIncome - totalExpense;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const allowed = categoryId ? new Set(subtreeIds(data, categoryId)) : null;
     return sortTxns(
-      monthTxns.filter((txn) => {
+      scopedTxns.filter((txn) => {
         if (type !== 'all' && txn.type !== type) return false;
         if (accountId && txn.accountId !== accountId && txn.toAccountId !== accountId) return false;
         if (allowed && (!txn.categoryId || !allowed.has(txn.categoryId))) return false;
@@ -62,12 +61,12 @@ export function LedgerScreen({
         return true;
       }),
     );
-  }, [monthTxns, type, accountId, categoryId, query, data]);
+  }, [scopedTxns, type, accountId, categoryId, query, data]);
 
   const sections = useMemo<Section[]>(() => {
     const map = new Map<string, Txn[]>();
     for (const txn of filtered) {
-      const key = txn.occurredAt.slice(0, 10);
+      const key = dayKeyOf(txn.occurredAt);
       const arr = map.get(key);
       if (arr) arr.push(txn);
       else map.set(key, [txn]);
@@ -87,13 +86,54 @@ export function LedgerScreen({
 
   const header = (
     <View>
-      <View style={{ marginTop: 6 }}>
-        <MonthSwitcher month={month} onChange={setMonth} />
+      <View
+        style={{
+          marginTop: 6,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 12,
+        }}
+      >
+        {allTime ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="calendar-outline" size={16} color={t.sub} />
+            <Text style={{ fontSize: 15, fontWeight: '600', color: t.text }}>全部时间</Text>
+          </View>
+        ) : (
+          <MonthSwitcher month={month} onChange={setMonth} />
+        )}
+        <Pressable
+          onPress={() => setAllTime((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={allTime ? '只看本月' : '查看全部时间'}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+            borderRadius: 999,
+            backgroundColor: allTime ? t.primarySoft : t.card,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Ionicons
+            name={allTime ? 'calendar-outline' : 'time-outline'}
+            size={13}
+            color={allTime ? t.primary : t.sub}
+          />
+          <Text style={{ fontSize: 13, color: allTime ? t.primary : t.sub }}>
+            {allTime ? '按月查看' : '全部时间'}
+          </Text>
+        </Pressable>
       </View>
 
       <View style={{ paddingHorizontal: 16, marginTop: 12 }}>
         <Card style={{ backgroundColor: t.primary, paddingHorizontal: 18, paddingVertical: 16 }}>
-          <Text style={{ fontSize: 12, color: t.onPrimary, opacity: 0.75 }}>本月支出</Text>
+          <Text style={{ fontSize: 12, color: t.onPrimary, opacity: 0.75 }}>
+            {allTime ? '累计支出' : '本月支出'}
+          </Text>
           <Text style={{ fontSize: 32, fontWeight: '700', color: t.onPrimary, marginTop: 2, letterSpacing: -0.5 }}>
             {money(totalExpense)}
           </Text>
@@ -252,7 +292,7 @@ export function LedgerScreen({
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 24, fontWeight: '700', color: t.text }}>账本</Text>
           <Text style={{ fontSize: 12, color: t.sub, marginTop: 2 }}>
-            本月 {monthTxns.length} 笔 · 支出 {money(totalExpense)}
+            {allTime ? '全部' : '本月'} {scopedTxns.length} 笔 · 支出 {money(totalExpense)}
           </Text>
         </View>
         <SettingsButton onPress={onOpenSettings} />
@@ -288,7 +328,15 @@ export function LedgerScreen({
             showTime={data.settings.timePrecision === 'minute'}
           />
         )}
-        ListEmptyComponent={<Empty text="这个月还没有记录，点右下角 + 记一笔" />}
+        ListEmptyComponent={
+          <Empty
+            text={
+              allTime
+                ? '还没有符合条件的记录'
+                : '这个月还没有记录，点右下角 + 记一笔'
+            }
+          />
+        }
       />
 
       <AccountFilterModal

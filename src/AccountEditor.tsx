@@ -1,13 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from './AccountIcon';
 import { ACCOUNT_TYPE_GROUPS, accountTypeLabel } from './accountTypes';

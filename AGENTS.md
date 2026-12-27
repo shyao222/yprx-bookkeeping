@@ -2,7 +2,7 @@
 
 ## 技术栈
 
-- Expo SDK 58 / React Native 0.88 / TypeScript（strict）
+- Expo SDK 58 / React Native 0.88.2 / TypeScript（strict）
 - 单机存储：AsyncStorage（`jz:data:v1`），无后端
 - 应用标识：显示名 `一贫如洗`、包名 `com.shouhua.yprx`、scheme `yprx`；本地存储键沿用 `jz:*` 以免丢数据
 - 图标：`design/yprx-icon-wash` 导出到 `assets/`（自适应图标前景 + `#1C1E24` 底色）
@@ -28,7 +28,9 @@ src/utils.ts         金额（分）、日期、分类层级、统计、CSV
 src/store.tsx        全局状态、持久化、迁移、每日快照、导入批次
 src/import/csv.ts    CSV 解析、表头识别、字段映射、转账、去重（纯函数，可单测）
 src/import/entities.ts 导入时按名字补全账户 / 分类（纯函数，可单测）
-src/ui.tsx           主题 Context + Card/Segmented/TxnRow/PageTransition/SlideOver 等
+src/ui.tsx           主题 Context + Card/Segmented/TxnRow/PageTransition/SlideOver/CircleButton 等
+src/Text.tsx         全局 Text 包装（Android 显式 sans-serif，避免系统字体加粗 / 替换时缺字）
+src/DragHandle.tsx   分类 / 账户排序共用的三根横杠拖拽把手
 src/CalendarSheet.tsx 记账用的白色日历（固定浅色） + 电子表式时间滚轮
 src/AccountEditor.tsx 新建 / 修改账户（选择类型列表 + 银行图标网格）
 src/EntrySheet.tsx   记一笔 / 编辑 / 转账（一级图标网格 → 二级图标网格 + 数字键盘）
@@ -79,7 +81,7 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 统计按 `rootOf()` 聚合，子分类只做明细展示。
 - 删除父分类会连同子分类一起删除/归档。
 - 金额一律整数「分」，禁止浮点元。
-- 时间一律 ISO 字符串，展示时再格式化。
+- 时间一律 ISO 字符串，展示时再格式化。需要按日 / 月 / 年分组时用 `dayKeyOf()` / `monthKeyOf()` 转成本地日历日期，不要直接 `occurredAt.slice(0, 10)`：本地凌晨的记录在 UTC 里是前一天，直接切片会算到错误的日子 / 月份。
 - 账户 `bank` 存 `banks.ts` 的 id，只有储蓄卡 / 信用卡会设置；`settings.backup = { auto, every }` 控制自动备份（`every: 'day' | 'week' | 'month'`）；`settings.timePrecision` 控制记账时间显示到日 / 分钟；数据版本 `version: 8`。
 - 账户 `type` 除现金 / 储蓄卡 / 信用卡 / 支付宝 / 微信 / 其他外，还有余额宝 `yuebao`、余利宝 `yulibao`、小荷包 `xiaohebao`、蚂蚁财富 `mayi`、微信零钱通 `wechat_lqt`、腾讯理财通 `tencent_lct`、QQ钱包 `qq`、抖音钱包 `douyin`、多多钱包 `pdd`；名称和分组见 `accountTypes.ts`，图标见 `assets/account-icons/`。
 - 账户有 `hidden`（隐藏）和 `archived`（归档）两个独立状态：都不出现在记账选择里，归档账户也不计入资产汇总；有历史记录的账户删除时会改为归档。
@@ -98,14 +100,20 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 ## 约定
 
 - 颜色只从 `theme.ts` 取；例外是 `banks.ts` / `AccountIcon.tsx` 的品牌色、`CalendarSheet` 固定的白色日历配色、`EntrySheet` 里两处历史硬编码（标签灰、分割线）。
+- 所有 `<Text>` 一律从 `src/Text.tsx` 导入，不要从 `react-native` 导入：它会为 Android 显式指定 `sans-serif`，避免 Xiaomi HyperOS 等系统把默认字体加粗 / 替换后，Fabric 测量字体（Typeface.DEFAULT）和实际渲染字体不一致，导致文字末尾被换到看不见的第二行。RN 固定在 0.88.2（含 Android 15+ `useBoundsForWidth` 换行与测量不一致的修复，不要再降回 0.88.1）。
+- 加号 / 三个点等独立图标按钮统一用 `ui.tsx` 的 `CircleButton`（默认 40×40 圆形、图标 22~24），不要再用孤立的小图标；`Header` 两侧预留宽度是 88。
 - 新增页面用 `Screen` + `Header`，不要自己处理安全区。
 - 列表项点击用 `TxnRow`，不要重复写样式。
 - 底部导航是三段胶囊 + 右侧圆形新增（`App.tsx` 的 `TabBar`），不再有「我的」Tab；设置入口是各页右上角的 `SettingsButton`。
 - 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。
 - 子页面（设置 / 分类管理 / 导入 / 备份与恢复）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App；记账偏好设置不走 App 子页面栈，只用记账页里的 `SlideOver`；账户详情用单独的 `accountId` 状态，返回回资产列表。
 - 页面切换用 `ui.tsx` 的 `PageTransition`：Tab 之间淡入上移，子页面用 `slide` / `back` 做左右整页滑动；展开二级分类用 `LayoutAnimation`。记账界面里的记账偏好设置 / 分类管理用 `ui.tsx` 的 `SlideOver` 整页从右侧滑入、向右滑出。
-- 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗；所有日期都用圆形按钮。开启时间精度时日历底部显示时间行，点时间打开电子表式双列滚轮（上下滑选时 / 分），不要再用系统圆形钟表。
-- 记账界面参考 iCost：顶部类型切换、一级分类图标网格、点开一级分类后显示二级分类图标网格、账户按钮、金额 + 日期/备注卡片、底部自定义数字键盘（保存再记 / 完成）。只允许保存叶子分类 id；打开时先显示一级网格，不自动展开二级。一级分类网格末尾固定一个同风格的「设置」图标，点开直接进入分类管理；转账页两个账户之间有三根上下交换的按钮。
+- 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗；所有日期都用圆形按钮。日期按钮始终直接显示 `M月D日 HH:mm`（不依赖时间精度开关）；开启时间精度时日历底部显示时间行，点时间打开电子表式双列滚轮（上下滑选时 / 分），不要再用系统圆形钟表。
+- 记账界面参考 iCost：顶部类型切换、一级分类图标网格、点开一级分类后显示二级分类图标网格、账户按钮、金额 + 日期/备注卡片、底部自定义数字键盘（保存再记 / 完成）。只允许保存叶子分类 id；打开时先显示一级网格，不自动展开二级。一级 / 二级分类网格末尾都固定一个同风格的「设置」图标，点开直接进入分类管理；转账页两个账户之间有三根上下交换的按钮。金额的 `¥` 和数字放在同一个 `<Text>` 里（`¥` 用小字号），不要拆成两个 Text 用 baseline 对齐。
+- 账本页的时间范围是「本月 / 全部时间」二选一（`allTime` 状态）：全部时间时忽略月份，当前类型 / 账户 / 分类 / 搜索条件仍生效，用来查某个分类的全部历史记录。切换按钮放在月份切换器右边；选「全部时间」后隐藏月份切换器，标题与概览文案同步改成全部。
+- 统计时间维度固定为 周 / 月 / 年 / 全部 / 范围（`Mode`），周期模式用左右圆形箭头切换；范围为自选起止日期，复用 `CalendarSheet`（打开时传 `minDate` / `maxDate` 限制），首次进入范围时用当前周期初始化，之后切换维度会保留用户选的范围。汇总统一走 `totalsInRange` / `categoryTotalsInRange`（`dayKeyOf` 本地 day key 字符串比较，含首尾）；趋势图按维度自适应：近 6 周 / 近 6 个月 / 近 6 年 / 按年（超过 12 年标成近 12 年）/ 按日、按月、按年。
+- 资产页显示「净资产」，下面两行是「总资产 / 总负债」。长按有效账户进入排序模式，右侧出现三根横杠，按住拖动调整有效账户顺序（`reorderAccount(id, targetId)`）；隐藏 / 归档账户不参与拖拽排序，排序模式右上角显示「完成」。
+- 本机快照每条右侧有删除按钮，二次确认后调用 `deleteSnapshot(key)` 直接删除；删除当天快照后 `snapDayRef` 归零，下一次数据变化会按设定间隔重新判断是否生成。
 - 分类选择是两级图标网格：一级图标 → 二级图标；只允许保存叶子分类 id。账本筛选的分类选择也复用 `CategoryGrid`，一级网格里点一级 → 二级网格；顶级「全部分类」清空筛选，二级里的「全部」代表整个一级分类。账户筛选用带 `AccountAvatar` 图标的列表，不是纯文字列表。
 - 记账偏好里「分类管理」放在「记账时间精确到分钟」上方；不从设置页进入，只从记账页右上角齿轮整页打开，标题必须是「记账偏好设置」。偏好页不要显示底部小字说明，分类管理行不要显示数量。
 - 分类管理右上角是「排序」文字 + 更大的「+」按钮（排序在加号左边），点击加号新建一级分类（类型在编辑面板里选）。排序模式下，一级 / 二级分类右侧显示 `reorder-three` 三根横杠，按住拖动调整同级顺序；不要再使用上下箭头按钮。`reorderCategory(id, targetId)` 负责同级重排，拖拽只允许在同一类型 / 同一父分类内移动。
@@ -119,7 +127,7 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 
 ## 已知限制
 
-- 账户不能拖拽排序。
+- 账户拖拽排序只针对当前有效账户；隐藏 / 归档账户排在各自分组里，不参与有效账户之间的拖拽。
 - 分类拖拽只能在同一级、同一类型 / 同一父分类内重排，不能把一级分类拖成子分类，也不能把分类拖到支出 / 收入之间。
 - 账户图标里 17 家常见银行（工行 / 建行 / 农行 / 中行 / 交行 / 招行 / 邮储 / 中信 / 浦发 / 民生 / 兴业 / 光大 / 平安 / 华夏 / 广发 / 北京 / 南京）有真实标识路径，上海 / 宁波 / 江苏 / 其他银行用品牌色 + 银行大楼图形；支付宝 / 微信是 Ionicons 里的品牌标识；余额宝 / 余利宝 / 小荷包 / 蚂蚁财富 / 微信零钱通 / 腾讯理财通 / QQ钱包 / 抖音钱包 / 多多钱包用 `assets/account-icons/` 里的品牌图标。
 - 导出 CSV 走系统分享面板的文本消息，列固定为 `日期,类型,金额,一级分类,二级分类,账户1,账户2,备注,货币,标签`（iCost 模板格式，金额一律正数，日期 `YYYY年MM月DD日 HH:mm:ss`）；导出 JSON 走缓存文件 + 分享（`expo-sharing`）。

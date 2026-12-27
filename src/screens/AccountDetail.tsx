@@ -1,24 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
-  Modal,
-  Pressable,
-  SectionList,
-  Text,
-  View,
-} from 'react-native';
+  Alert, Modal, Pressable, SectionList, View } from 'react-native';
+import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from '../AccountIcon';
 import { AccountEditor } from '../AccountEditor';
-import { Card, Divider, Empty, Screen, TxnRow, useTheme } from '../ui';
+import { Card, CircleButton, Divider, Empty, Screen, TxnRow, useTheme } from '../ui';
 import { useStore } from '../store';
 import { Txn } from '../types';
 import {
   accountSubtitle,
   balances,
+  dayKeyOf,
   dayLabel,
   money,
+  monthKeyOf,
   monthOf,
   sortTxns,
 } from '../utils';
@@ -56,14 +53,14 @@ export function AccountDetailScreen({
   );
 
   const month = monthOf(new Date());
-  const monthTxns = mine.filter((txn) => txn.occurredAt.slice(0, 7) === month);
+  const monthTxns = mine.filter((txn) => monthKeyOf(txn.occurredAt) === month);
   const monthIncome = monthTxns.reduce((s, x) => s + (x.type === 'income' ? x.amount : 0), 0);
   const monthExpense = monthTxns.reduce((s, x) => s + (x.type === 'expense' ? x.amount : 0), 0);
 
   const sections = useMemo<Section[]>(() => {
     const map = new Map<string, Txn[]>();
     for (const txn of mine) {
-      const key = txn.occurredAt.slice(0, 10);
+      const key = dayKeyOf(txn.occurredAt);
       const arr = map.get(key);
       if (arr) arr.push(txn);
       else map.set(key, [txn]);
@@ -163,23 +160,15 @@ export function AccountDetailScreen({
           <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>
             {account.name}
           </Text>
-          <Pressable
-            onPress={() => setActionsOpen(true)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="账户更多操作"
-            style={{
-              marginLeft: 6,
-              width: 28,
-              height: 28,
-              borderRadius: 14,
-              backgroundColor: t.card,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="ellipsis-horizontal" size={18} color={t.text} />
-          </Pressable>
+          <View style={{ marginLeft: 6 }}>
+            <CircleButton
+              icon="ellipsis-horizontal"
+              size={40}
+              iconSize={22}
+              label="账户更多操作"
+              onPress={() => setActionsOpen(true)}
+            />
+          </View>
         </View>
         <View style={{ width: 34 }} />
       </View>

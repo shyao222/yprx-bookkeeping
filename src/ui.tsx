@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View, ViewStyle, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, View, ViewStyle, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from './store';
 import { light, radius, space, Theme } from './theme';
@@ -181,6 +182,52 @@ export function IconButton({
   return (
     <Pressable onPress={onPress} hitSlop={12} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
       <Ionicons name={name} size={size} color={color ?? t.text} />
+    </Pressable>
+  );
+}
+
+/**
+ * 圆形图标按钮：加号 / 三个点等操作统一放进和背景有区分的圆圈里。
+ * 参考 iCost 的样式，默认 40 的大小保证点击区域足够，不再用孤立的小图标。
+ */
+export function CircleButton({
+  icon,
+  onPress,
+  size = 40,
+  iconSize = 22,
+  color,
+  bg,
+  label,
+  disabled,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress?: () => void;
+  size?: number;
+  iconSize?: number;
+  color?: string;
+  bg?: string;
+  label: string;
+  disabled?: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={disabled ? undefined : onPress}
+      hitSlop={6}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: bg ?? t.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: disabled ? 0.35 : pressed ? 0.6 : 1,
+      })}
+    >
+      <Ionicons name={icon} size={iconSize} color={color ?? t.text} />
     </Pressable>
   );
 }
@@ -490,7 +537,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space.lg,
   },
-  headerSide: { width: 70 },
+  headerSide: { width: 88 },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600' },
   card: {
     borderRadius: radius.lg,

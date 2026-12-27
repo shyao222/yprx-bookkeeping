@@ -1,22 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
-  Animated,
-  LayoutAnimation,
-  LayoutChangeEvent,
-  Modal,
-  PanResponder,
-  PanResponderGestureState,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Alert, Animated, LayoutAnimation, LayoutChangeEvent, Modal, PanResponderGestureState, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Divider, Header, RoundIcon, Screen, useTheme } from '../ui';
+import { Button, Card, CircleButton, Divider, Header, RoundIcon, Screen, useTheme } from '../ui';
+import { DragHandle } from '../DragHandle';
 import { useStore } from '../store';
 import { Category } from '../types';
 import { COLOR_CHOICES, ICON_CHOICES } from '../seed';
@@ -155,14 +144,13 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                 {sorting ? '完成' : '排序'}
               </Text>
             </Pressable>
-            <Pressable
+            <CircleButton
+              icon="add"
+              iconSize={24}
+              size={40}
+              label="新增分类"
               onPress={() => setTarget({ category: null, parent: null, type: 'expense' })}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="新增分类"
-            >
-              <Ionicons name="add" size={30} color={t.primary} />
-            </Pressable>
+            />
           </View>
         }
       />
@@ -441,58 +429,6 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
         }}
       />
     </Screen>
-  );
-}
-
-/** 三根横杠拖拽把手：按住后上下 / 斜向拖动调整同级顺序 */
-function DragHandle({
-  active,
-  small,
-  onStart,
-  onMove,
-  onEnd,
-  onCancel,
-}: {
-  active?: boolean;
-  small?: boolean;
-  onStart: () => void;
-  onMove: (gs: PanResponderGestureState) => void;
-  onEnd: (gs: PanResponderGestureState) => void;
-  onCancel: () => void;
-}) {
-  const t = useTheme();
-  const latest = useRef({ onStart, onMove, onEnd, onCancel });
-  latest.current = { onStart, onMove, onEnd, onCancel };
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => latest.current.onStart(),
-      onPanResponderMove: (_e, gs) => latest.current.onMove(gs),
-      onPanResponderRelease: (_e, gs) => latest.current.onEnd(gs),
-      onPanResponderTerminate: () => latest.current.onCancel(),
-    }),
-  ).current;
-
-  return (
-    <View
-      {...pan.panHandlers}
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel="按住拖动排序"
-      style={{
-        padding: small ? 4 : 8,
-        borderRadius: 14,
-        backgroundColor: active ? t.primarySoft : 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Ionicons name="reorder-three" size={small ? 20 : 24} color={active ? t.primary : t.sub} />
-    </View>
   );
 }
 

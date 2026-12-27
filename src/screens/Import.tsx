@@ -3,14 +3,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File as FsFile } from 'expo-file-system';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Alert, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   FIELD_DEFS,
@@ -28,7 +22,7 @@ import { useStore } from '../store';
 import { planEntities } from '../import/entities';
 import { ImportBatch } from '../types';
 import { Button, Card, Divider, Header, Screen, SheetRow, useTheme } from '../ui';
-import { accountName, categoryLabel, money, timeOf } from '../utils';
+import { accountName, categoryLabel, dayKeyOf, money, timeOf } from '../utils';
 
 const PREVIEW_COUNT = 15;
 
@@ -473,7 +467,7 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                               : ''}
                           </Text>
                           <Text style={{ fontSize: 11, color: t.sub, marginTop: 2 }} numberOfLines={1}>
-                            {d.occurredAt.slice(0, 10)} {timeOf(d.occurredAt)} ·{' '}
+                            {dayKeyOf(d.occurredAt)} {timeOf(d.occurredAt)} ·{' '}
                             {d.accountId ? accountName(data, d.accountId) : d.accountName}
                             {!d.accountId && d.accountName ? '（新建）' : ''}
                             {d.type === 'transfer' ? (

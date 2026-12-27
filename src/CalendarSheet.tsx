@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
@@ -32,6 +33,7 @@ export function CalendarSheet({
   onSelect,
   onClose,
   maxDate,
+  minDate,
   showTime,
 }: {
   visible: boolean;
@@ -40,6 +42,8 @@ export function CalendarSheet({
   onClose: () => void;
   /** 最晚可选日期，默认今天 */
   maxDate?: Date;
+  /** 最早可选日期，默认不限 */
+  minDate?: Date;
   /** 是否在日历下面显示时间（记账偏好开启「精确到分钟」时） */
   showTime?: boolean;
 }) {
@@ -59,6 +63,7 @@ export function CalendarSheet({
 
   const today = startOfDay(new Date());
   const latest = startOfDay(maxDate ?? today);
+  const earliest = minDate ? startOfDay(minDate) : undefined;
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const canGoNextMonth =
@@ -152,12 +157,13 @@ export function CalendarSheet({
               const key = `${year}-${pad2(month + 1)}-${pad2(day)}`;
               const selected = key === selectedKey;
               const isToday = key === todayKey;
-              const future = new Date(year, month, day) > latest;
+              const date = new Date(year, month, day);
+              const disabled = date > latest || (!!earliest && date < earliest);
               return (
                 <Pressable
                   key={key}
-                  onPress={() => !future && pick(day)}
-                  disabled={future}
+                  onPress={() => !disabled && pick(day)}
+                  disabled={disabled}
                   style={styles.dayCell}
                   accessibilityRole="button"
                   accessibilityLabel={`${year}年${month + 1}月${day}日`}
@@ -165,7 +171,7 @@ export function CalendarSheet({
                   <View
                     style={[
                       styles.dayCircle,
-                      { backgroundColor: future ? C.dayBgMuted : C.dayBg },
+                      { backgroundColor: disabled ? C.dayBgMuted : C.dayBg },
                       selected && { backgroundColor: C.accent },
                       !selected && isToday && { borderWidth: 1, borderColor: C.accent },
                     ]}
@@ -174,7 +180,7 @@ export function CalendarSheet({
                       style={{
                         fontSize: 15,
                         fontWeight: selected || isToday ? '600' : '400',
-                        color: future ? C.muted : selected ? '#FFFFFF' : isToday ? C.accent : C.text,
+                        color: disabled ? C.muted : selected ? '#FFFFFF' : isToday ? C.accent : C.text,
                       }}
                     >
                       {day}
