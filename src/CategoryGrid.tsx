@@ -59,12 +59,15 @@ export function IconCell({
 export function CategoryGrid({
   items,
   selectedId,
+  expandedId,
   onPress,
   leading,
   trailing,
 }: {
   items: Category[];
   selectedId?: string;
+  /** 当前展开显示二级分类的一级分类（和 selectedId 分开，避免误以为已选中） */
+  expandedId?: string;
   onPress: (category: Category) => void;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
@@ -78,7 +81,7 @@ export function CategoryGrid({
           icon={c.icon as keyof typeof Ionicons.glyphMap}
           color={c.color}
           label={c.name}
-          active={c.id === selectedId}
+          active={c.id === selectedId || c.id === expandedId}
           onPress={() => onPress(c)}
         />
       ))}

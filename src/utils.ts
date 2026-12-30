@@ -103,6 +103,62 @@ export function parseAmount(text: string): number {
   return Math.round(value * 100);
 }
 
+/**
+ * 记账金额支持加减乘除表达式（如 "12+3×2"），按先乘除后加减计算，返回「分」。
+ * 空串、非法表达式、除以 0 都返回 0，由调用方当作不可保存。
+ */
+export function evaluateAmount(text: string): number {
+  const expr = text.trim();
+  if (!expr) return 0;
+  const nums: number[] = [];
+  const ops: string[] = [];
+  let current = '';
+  const flush = () => {
+    if (!current) return false;
+    const value = Number(current);
+    if (!Number.isFinite(value)) return false;
+    nums.push(value);
+    current = '';
+    return true;
+  };
+  for (const ch of expr) {
+    if ((ch >= '0' && ch <= '9') || ch === '.') {
+      current += ch;
+    } else if ('+-×÷*/'.includes(ch)) {
+      if (!flush()) return 0;
+      ops.push(ch === '×' || ch === '*' ? '*' : ch === '÷' || ch === '/' ? '/' : ch);
+    } else {
+      return 0;
+    }
+  }
+  if (!flush()) return 0;
+  if (ops.length !== nums.length - 1) return 0;
+  // 先算乘除，把结果合并成项
+  const values: number[] = [];
+  const addOps: string[] = [];
+  let term = nums[0];
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    const next = nums[i + 1];
+    if (op === '*') term *= next;
+    else if (op === '/') {
+      if (next === 0) return 0;
+      term /= next;
+    } else {
+      values.push(term);
+      addOps.push(op);
+      term = next;
+    }
+  }
+  values.push(term);
+  let result = values[0];
+  for (let i = 0; i < addOps.length; i += 1) {
+    result = addOps[i] === '+' ? result + values[i + 1] : result - values[i + 1];
+  }
+  if (!Number.isFinite(result)) return 0;
+  return Math.round(result * 100);
+}
+
 export function balances(data: AppData): Record<string, number> {
   const out: Record<string, number> = {};
   for (const a of data.accounts) out[a.id] = a.initialBalance;

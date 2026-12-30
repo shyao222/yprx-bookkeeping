@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Keyboard, KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+  Alert, Keyboard, KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, Vibration, View } from 'react-native';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from './AccountIcon';
@@ -18,8 +18,8 @@ import {
   balances,
   centsToText,
   childrenOf,
+  evaluateAmount,
   money,
-  parseAmount,
   timeOf,
 } from './utils';
 
@@ -41,11 +41,11 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   const { data, addTxn, updateTxn, deleteTxn } = useStore();
 
   const [type, setType] = useState<TxnType>('expense');
+  /** 金额输入框里既可以是一个数，也可以是 "12+3×2" 这样的算式 */
   const [amount, setAmount] = useState('');
-  const [parentId, setParentId] = useState<string | undefined>();
   const [categoryId, setCategoryId] = useState<string | undefined>();
-  /** false：显示一级分类网格；true：显示某个一级分类下的二级分类网格 */
-  const [showSecondary, setShowSecondary] = useState(false);
+  /** 当前展开、在下方显示二级分类的一级分类；undefined 表示只显示全部一级分类 */
+  const [expandedParentId, setExpandedParentId] = useState<string | undefined>();
   const [accountId, setAccountId] = useState<string | undefined>();
   const [toAccountId, setToAccountId] = useState<string | undefined>();
   const [note, setNote] = useState('');
@@ -77,38 +77,46 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       .sort((a, b) => a.sort - b.sort);
   }, [data.categories, type]);
 
-  const parent = useMemo(
-    () => data.categories.find((c) => c.id === parentId),
-    [data.categories, parentId],
+  const selectedCat = categoryId
+    ? data.categories.find((c) => c.id === categoryId && !c.archived)
+    : undefined;
+  /** 选中的分类属于哪个一级分类（选中一级分类时就是它自己） */
+  const selectedRootId = selectedCat ? selectedCat.parentId ?? selectedCat.id : undefined;
+
+  const expandedParent = useMemo(
+    () =>
+      expandedParentId
+        ? data.categories.find((c) => c.id === expandedParentId && !c.archived && !c.parentId)
+        : undefined,
+    [data.categories, expandedParentId],
+  );
+  const expandedKids = useMemo<Category[]>(
+    () => (expandedParent ? childrenOf(data, expandedParent.id) : []),
+    [data, expandedParent],
   );
 
-  const gridItems = useMemo<Category[]>(() => {
-    if (!parentId) return [];
-    const kids = childrenOf(data, parentId);
-    if (kids.length) return kids;
-    return parent && !parent.archived ? [parent] : [];
-  }, [data, parentId, parent]);
-
+  /** 点一级分类：有二级分类就展开 / 收起（下方出现或收起二级网格）；没有二级就选中它自己 */
   const pickParent = (p: Category) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     const kids = childrenOf(data, p.id);
-    setParentId(p.id);
-    if (kids.length) {
-      // 点开一级分类后，才显示它的二级图标
-      setCategoryId((prev) =>
-        prev && kids.some((k) => k.id === prev) ? prev : undefined,
-      );
-      setShowSecondary(true);
-    } else {
-      // 没有二级分类的一级分类，自身就是可选项
+    if (!kids.length) {
+      setExpandedParentId(undefined);
       setCategoryId(p.id);
-      setShowSecondary(false);
+      return;
     }
-  };
-
-  const backToParents = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setShowSecondary(false);
+    if (expandedParentId === p.id) {
+      // 再点一次同一个一级分类：收起二级分类，回到全部一级分类
+      setExpandedParentId(undefined);
+      return;
+    }
+    setExpandedParentId(p.id);
+    // 换了一级分类时，只保留属于它自己 / 它二级分类的选中项
+    setCategoryId((prev) => {
+      if (!prev) return prev;
+      if (prev === p.id) return prev;
+      const current = data.categories.find((c) => c.id === prev);
+      return current?.parentId === p.id ? prev : undefined;
+    });
   };
 
   // 分类管理里把选中的分类删掉 / 归档后，回到一级图标重新选
@@ -118,11 +126,13 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       const cat = data.categories.find((c) => c.id === categoryId);
       if (!cat || cat.archived) setCategoryId(undefined);
     }
-    if (showSecondary) {
-      const p = parentId ? data.categories.find((c) => c.id === parentId) : undefined;
-      if (!p || p.archived) setShowSecondary(false);
+    if (expandedParentId) {
+      const p = data.categories.find((c) => c.id === expandedParentId);
+      if (!p || p.archived || p.parentId || !childrenOf(data, p.id).length) {
+        setExpandedParentId(undefined);
+      }
     }
-  }, [data.categories, categoryId, visible, type, showSecondary, parentId]);
+  }, [data.categories, categoryId, visible, type, expandedParentId]);
 
   // Android 用返回键收起键盘时不一定触发 onBlur：监听键盘收起，确保数字键盘和分类区回来
   useEffect(() => {
@@ -144,15 +154,12 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       : last
         ? list.find((c) => c.id === last)
         : undefined;
-    // 只允许落在叶子分类：一级分类本身有二级分类时，先不选中，等用户点进去选小类
-    const leaf = cat && (!!cat.parentId || childrenOf(data, cat.id).length === 0);
-
     setType(txn?.type ?? 'expense');
     setAmount(txn ? centsToText(txn.amount) : '');
-    setCategoryId(leaf ? cat?.id : undefined);
-    // 打开时先显示一级分类网格；如果已有选中的分类 / 上次用过的分类，就高亮它所属的一级分类
-    setParentId(cat ? cat.parentId ?? cat.id : undefined);
-    setShowSecondary(false);
+    // 一级分类本身也可以选中（不想用二级分类时直接选它）
+    setCategoryId(cat ? cat.id : undefined);
+    // 打开时先显示全部一级分类；已有选中项时高亮它所属的一级分类
+    setExpandedParentId(undefined);
     setAccountId(initialAcc);
     setToAccountId(txn?.toAccountId ?? accounts[1]?.id ?? firstAcc);
     setNote(txn?.note ?? '');
@@ -170,7 +177,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     setType(next);
     if (next === 'transfer') {
       setCategoryId(undefined);
-      setShowSecondary(false);
+      setExpandedParentId(undefined);
       if (!accountId) setAccountId(accounts[0]?.id);
       if (!toAccountId || toAccountId === accountId) {
         setToAccountId(accounts.find((a) => a.id !== accountId)?.id ?? accounts[0]?.id);
@@ -178,9 +185,8 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       return;
     }
     // 换类型后回到一级分类网格，不沿用上一个类型的分类
-    setParentId(undefined);
+    setExpandedParentId(undefined);
     setCategoryId(undefined);
-    setShowSecondary(false);
   };
 
   const swapAccounts = () => {
@@ -190,12 +196,9 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     setToAccountId(accountId);
   };
 
-  const cents = parseAmount(amount);
-  const selectedCat = categoryId
-    ? data.categories.find((c) => c.id === categoryId && !c.archived)
-    : undefined;
-  const catOk =
-    !!selectedCat && (!!selectedCat.parentId || childrenOf(data, selectedCat.id).length === 0);
+  const cents = evaluateAmount(amount);
+  // 一级分类本身也可以选中，不再只允许叶子分类
+  const catOk = !!selectedCat;
   const accountOk = !!accountId && accounts.some((a) => a.id === accountId);
   const toAccountOk = !!toAccountId && accounts.some((a) => a.id === toAccountId);
   const valid =
@@ -204,6 +207,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
 
   const submit = (keepOpen = false) => {
     if (!valid) return;
+    tapFeedback();
     const payload = {
       type,
       amount: cents,
@@ -242,43 +246,109 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     ]);
   };
 
+  const isOperator = (ch: string) => ch === '+' || ch === '-' || ch === '×' || ch === '÷';
+  /** 当前正在输入的数字段（最后一个运算符之后的部分） */
+  const lastNumberSegment = (expr: string) => {
+    for (let i = expr.length - 1; i >= 0; i -= 1) {
+      if (isOperator(expr[i])) return expr.slice(i + 1);
+    }
+    return expr;
+  };
+  /** 和 iCost 一样，按键给一点轻微振动（触感反馈） */
+  const tapFeedback = () => {
+    try {
+      Vibration.vibrate(8);
+    } catch {
+      // 设备没有振动马达时忽略
+    }
+  };
+
   const pressKey = (key: string) => {
+    tapFeedback();
     Keyboard.dismiss();
     setNoteFocused(false);
     setAmount((prev) => {
-      if (key === '.') {
-        if (prev.includes('.')) return prev;
-        return prev === '' ? '0.' : `${prev}.`;
+      if (isOperator(key)) {
+        if (!prev) return prev;
+        // 去掉末尾还没输完的小数点，连续按运算符时替换上一个运算符
+        let next = prev;
+        while (next.endsWith('.')) next = next.slice(0, -1);
+        if (!next) return '';
+        if (isOperator(next[next.length - 1])) return next.slice(0, -1) + key;
+        return next + key;
       }
-      if (prev.includes('.')) {
-        const dec = prev.split('.')[1] ?? '';
+      if (key === '.') {
+        const seg = lastNumberSegment(prev);
+        if (seg.includes('.') || prev.length >= 30) return prev;
+        return seg === '' ? `${prev}0.` : `${prev}.`;
+      }
+      if (prev.length >= 30) return prev;
+      const seg = lastNumberSegment(prev);
+      if (seg === '0') return prev.slice(0, -1) + key;
+      if (seg.includes('.')) {
+        const dec = seg.split('.')[1] ?? '';
         if (dec.length >= 2) return prev;
         return prev + key;
       }
-      if (prev === '0') return key;
-      if (prev.length >= 9) return prev;
+      if (seg.length >= 9) return prev;
       return prev + key;
     });
   };
 
   const backspace = () => {
+    tapFeedback();
     Keyboard.dismiss();
     setNoteFocused(false);
     setAmount((prev) => prev.slice(0, -1));
   };
 
   const clearAmount = () => {
+    tapFeedback();
     Keyboard.dismiss();
     setNoteFocused(false);
     setAmount('');
   };
 
   const shownAmount = amount || '0.00';
+  const hasOperator = /[+\-×÷]/.test(amount);
+  const trailingOperator = amount.length > 0 && isOperator(amount[amount.length - 1]);
+  /** 算式输入到一半（末尾还是数字）时，在金额右边预览结果 */
+  const showPreview = hasOperator && !trailingOperator;
+  const activeOperator = trailingOperator ? amount[amount.length - 1] : undefined;
   const accent =
     type === 'expense' ? t.expense : type === 'income' ? t.income : t.primary;
   const dateText = `${date.getMonth() + 1}月${date.getDate()}日`;
   // 日期后面直接带小时分钟（不换行），不必再点进日历才能看到时间
   const dateLabel = `${dateText}\u00A0${timeOf(date.toISOString())}`;
+  const settingsCell = () => (
+    <IconCell
+      icon="settings-outline"
+      color={t.primary}
+      label="设置"
+      onPress={() => {
+        Keyboard.dismiss();
+        setNoteFocused(false);
+        setCatsOpen(true);
+      }}
+    />
+  );
+  // 一级分类按每行 5 个分组，展开二级分类时直接插到该一级分类所在行的下方，避免被挤到屏幕外
+  const parentCells: React.ReactNode[] = parents.map((p) => (
+    <IconCell
+      key={p.id}
+      icon={p.icon as any}
+      color={p.color}
+      label={p.name}
+      active={p.id === selectedRootId || p.id === expandedParentId}
+      onPress={() => pickParent(p)}
+    />
+  ));
+  parentCells.push(<React.Fragment key="settings">{settingsCell()}</React.Fragment>);
+  const parentRows: React.ReactNode[][] = [];
+  for (let i = 0; i < parentCells.length; i += 5) parentRows.push(parentCells.slice(i, i + 5));
+  const expandedRowIndex = expandedParent
+    ? Math.floor(parents.findIndex((p) => p.id === expandedParent.id) / 5)
+    : -1;
 
   return (
     <Modal
@@ -388,85 +458,70 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
               </ScrollView>
             ) : (
               <View style={{ flex: 1 }}>
-                {showSecondary && parent ? (
-                  <>
-                    <Pressable onPress={backToParents} style={styles.crumb}>
-                      <Ionicons name="chevron-back" size={15} color={t.sub} />
-                      <RoundIcon
-                        name={parent.icon as any}
-                        color={parent.color}
-                        size={22}
-                        iconSize={12}
-                      />
-                      <Text style={{ fontSize: 13, fontWeight: '600', color: t.text, marginLeft: 5 }}>
-                        {parent.name}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: t.sub, marginLeft: 6 }}>切换一级</Text>
-                    </Pressable>
-                    <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
-                      <ScrollView
-                        showsVerticalScrollIndicator={false}
-                        contentContainerStyle={{ paddingBottom: 6 }}
-                      >
-                        {gridItems.length ? (
-                          <CategoryGrid
-                            items={gridItems}
-                            selectedId={categoryId}
-                            onPress={(c) => {
-                              Keyboard.dismiss();
-                              setNoteFocused(false);
-                              setCategoryId(c.id);
-                            }}
-                            trailing={
-                              <IconCell
-                                icon="settings-outline"
-                                color={t.primary}
-                                label="设置"
-                                onPress={() => {
-                                  Keyboard.dismiss();
-                                  setNoteFocused(false);
-                                  setCatsOpen(true);
-                                }}
+                <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={{ paddingBottom: 6 }}
+                  >
+                    {parents.length ? null : (
+                      <Text style={styles.noCategory}>还没有分类，点下方的设置添加</Text>
+                    )}
+                    {parentRows.map((row, rowIndex) => (
+                      <React.Fragment key={`parent-row-${rowIndex}`}>
+                        <View style={styles.gridRow}>{row}</View>
+                        {expandedParent && rowIndex === expandedRowIndex ? (
+                          <View style={[styles.childPanel, { borderTopColor: t.line }]}>
+                            <View style={styles.childHead}>
+                              <RoundIcon
+                                name={expandedParent.icon as any}
+                                color={expandedParent.color}
+                                size={22}
+                                iconSize={12}
                               />
-                            }
-                          />
-                        ) : (
-                          <Text style={styles.emptyGrid}>这个一级分类下没有可选的二级分类</Text>
-                        )}
-                      </ScrollView>
-                    </View>
-                  </>
-                ) : (
-                  <View style={[styles.secondaryCard, { flex: 1, backgroundColor: t.card }]}>
-                    <ScrollView
-                      showsVerticalScrollIndicator={false}
-                      contentContainerStyle={{ paddingBottom: 6 }}
-                    >
-                      {parents.length ? null : (
-                        <Text style={styles.noCategory}>
-                          还没有分类，点下方的设置添加
-                        </Text>
-                      )}
-                      <CategoryGrid
-                        items={parents}
-                        selectedId={parentId}
-                        onPress={pickParent}
-                        trailing={
-                          <IconCell
-                            icon="settings-outline"
-                            color={t.primary}
-                            label="设置"
-                            onPress={() => {
-                              Keyboard.dismiss();
-                              setNoteFocused(false);
-                              setCatsOpen(true);
-                            }}
-                          />
-                        }
-                      />
-                    </ScrollView>
-                  </View>
-                )}
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: '600',
+                                  color: t.text,
+                                  marginLeft: 6,
+                                }}
+                              >
+                                {expandedParent.name}
+                              </Text>
+                              <Text style={{ fontSize: 11, color: t.sub, marginLeft: 6 }}>
+                                二级分类
+                              </Text>
+                            </View>
+                            <CategoryGrid
+                              items={expandedKids}
+                              selectedId={categoryId}
+                              onPress={(c) => {
+                                Keyboard.dismiss();
+                                setNoteFocused(false);
+                                setCategoryId(c.id);
+                              }}
+                              leading={
+                                // 不想用二级分类时，直接选这个一级分类本身
+                                <IconCell
+                                  icon={expandedParent.icon as any}
+                                  color={expandedParent.color}
+                                  label="一级分类"
+                                  active={categoryId === expandedParent.id}
+                                  onPress={() => {
+                                    Keyboard.dismiss();
+                                    setNoteFocused(false);
+                                    setCategoryId(expandedParent.id);
+                                  }}
+                                />
+                              }
+                              trailing={settingsCell()}
+                            />
+                          </View>
+                        ) : null}
+                      </React.Fragment>
+                    ))}
+                  </ScrollView>
+                </View>
 
                 <View style={{ paddingHorizontal: space.lg, marginTop: 10 }}>
                   <Text style={styles.label}>账户</Text>
@@ -481,21 +536,29 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
             )}
 
             <View style={[styles.amountCard, { backgroundColor: t.card }]}>
-              {/* ￥ 和数字放在同一个 Text 里，基线由系统自然对齐 */}
-              <Text
-                style={{
-                  fontSize: 38,
-                  fontWeight: '700',
-                  color: accent,
-                  letterSpacing: -0.5,
-                }}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.4}
-              >
-                <Text style={{ fontSize: 22 }}>¥</Text>
-                {shownAmount}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                {/* ￥ 和数字放在同一个 Text 里，基线由系统自然对齐 */}
+                <Text
+                  style={{
+                    flexShrink: 1,
+                    fontSize: 38,
+                    fontWeight: '700',
+                    color: accent,
+                    letterSpacing: -0.5,
+                  }}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.4}
+                >
+                  <Text style={{ fontSize: 22 }}>¥</Text>
+                  {shownAmount}
+                </Text>
+                {showPreview ? (
+                  <Text style={{ fontSize: 14, color: t.sub, marginBottom: 6 }}>
+                    = {money(cents)}
+                  </Text>
+                ) : null}
+              </View>
               <View style={styles.amountMeta}>
                 <Pressable
                   onPress={() => {
@@ -533,6 +596,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
                 accent={accent}
                 canSave={valid}
                 bottomInset={insets.bottom}
+                activeOperator={activeOperator}
                 onKey={pressKey}
                 onBackspace={backspace}
                 onClear={clearAmount}
@@ -567,12 +631,13 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   );
 }
 
-/** 数字键盘：4 列布局，和 iCost 的记账键盘一致 */
+/** 数字键盘：5 列布局，和 iCost 的记账键盘一致，支持加减乘除 */
 function Keypad({
   editing,
   accent,
   canSave,
   bottomInset,
+  activeOperator,
   onKey,
   onBackspace,
   onClear,
@@ -584,6 +649,7 @@ function Keypad({
   accent: string;
   canSave: boolean;
   bottomInset: number;
+  activeOperator?: string;
   onKey: (key: string) => void;
   onBackspace: () => void;
   onClear: () => void;
@@ -593,6 +659,15 @@ function Keypad({
 }) {
   const t = useTheme();
   const bottom = Math.max(bottomInset, 10);
+  const op = (key: string) => (
+    <KeyButton
+      key={key}
+      label={key}
+      operator
+      active={activeOperator === key}
+      onPress={() => onKey(key)}
+    />
+  );
   return (
     <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: bottom, gap: 8 }}>
       <View style={styles.keyRow}>
@@ -600,12 +675,14 @@ function Keypad({
           <KeyButton key={k} label={k} onPress={() => onKey(k)} />
         ))}
         <KeyButton icon="backspace-outline" onPress={onBackspace} />
+        {op('+')}
       </View>
       <View style={styles.keyRow}>
         {['4', '5', '6'].map((k) => (
           <KeyButton key={k} label={k} onPress={() => onKey(k)} />
         ))}
         <KeyButton label="清空" small onPress={onClear} />
+        {op('-')}
       </View>
       <View style={styles.keyRow}>
         {['7', '8', '9'].map((k) => (
@@ -616,6 +693,7 @@ function Keypad({
         ) : (
           <KeyButton label="保存再记" small onPress={onSaveNext} />
         )}
+        {op('×')}
       </View>
       <View style={styles.keyRow}>
         <KeyButton label="." onPress={() => onKey('.')} />
@@ -638,6 +716,7 @@ function Keypad({
             {editing ? '保存' : '完成'}
           </Text>
         </Pressable>
+        {op('÷')}
       </View>
     </View>
   );
@@ -648,12 +727,16 @@ function KeyButton({
   icon,
   small,
   danger,
+  operator,
+  active,
   onPress,
 }: {
   label?: string;
   icon?: keyof typeof Ionicons.glyphMap;
   small?: boolean;
   danger?: boolean;
+  operator?: boolean;
+  active?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -662,7 +745,10 @@ function KeyButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.key,
-        { backgroundColor: t.card, opacity: pressed ? 0.65 : 1 },
+        {
+          backgroundColor: active ? t.primarySoft : operator ? t.card2 : t.card,
+          opacity: pressed ? 0.65 : 1,
+        },
       ]}
     >
       {icon ? (
@@ -670,9 +756,9 @@ function KeyButton({
       ) : (
         <Text
           style={{
-            fontSize: small ? 13 : 24,
+            fontSize: small ? 13 : operator ? 26 : 24,
             fontWeight: small ? '500' : '600',
-            color: danger ? t.danger : t.text,
+            color: danger ? t.danger : operator ? t.primary : t.text,
           }}
         >
           {label}
@@ -834,21 +920,21 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     paddingHorizontal: 24,
   },
-  crumb: {
+  gridRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 4,
+  },
+  childPanel: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: 2,
+    paddingTop: 2,
+  },
+  childHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    marginLeft: space.lg,
-    marginTop: 4,
-    marginBottom: 4,
-    paddingVertical: 4,
-    paddingRight: 8,
-  },
-  emptyGrid: {
-    color: '#8A8F98',
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 22,
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 2,
   },
   secondaryCard: {
     marginHorizontal: 12,

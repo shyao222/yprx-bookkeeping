@@ -184,12 +184,13 @@ export function seedData(): AppData {
   ];
 
   return {
-    version: 8,
+    version: 9,
     settings: {
       theme: 'system',
       currency: 'CNY',
       timePrecision: 'day',
       backup: { auto: true, every: 'day' },
+      showArchivedAccounts: false,
     },
     categories,
     accounts,

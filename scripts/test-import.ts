@@ -1,6 +1,6 @@
 import { buildDrafts, detectMapping, detectSource, findHeader, headerLabels, parseCSV } from '../src/import/csv.ts';
 import { planEntities, splitCategoryPath, suggestAccountType } from '../src/import/entities.ts';
-import { toCSV } from '../src/utils.ts';
+import { evaluateAmount, toCSV } from '../src/utils.ts';
 import type { AppData } from '../src/types.ts';
 
 function dataWith(txns: AppData['txns'] = []): AppData {
@@ -15,7 +15,7 @@ function dataWith(txns: AppData['txns'] = []): AppData {
     { id: 'a_alipay', name: '支付宝', type: 'alipay' as const, initialBalance: 0, hidden: false, sort: 1 },
     { id: 'a_cash', name: '现金', type: 'cash' as const, initialBalance: 0, hidden: false, sort: 2 },
   ];
-  return { version: 8, settings: { theme: 'system', currency: 'CNY', timePrecision: 'day' as const, backup: { auto: true, every: 'day' as const } }, categories: cats, accounts, txns, imports: [] };
+  return { version: 9, settings: { theme: 'system', currency: 'CNY', timePrecision: 'day' as const, backup: { auto: true, every: 'day' as const }, showArchivedAccounts: false }, categories: cats, accounts, txns, imports: [] };
 }
 
 let failed = 0;
@@ -399,6 +399,16 @@ function check(name: string, ok: boolean, extra?: unknown) {
     plan.accounts.find((a) => a.name === '交通银行0707')?.bank === 'bocom',
     plan.accounts,
   );
+}
+
+/* 6. 记账金额算式 */
+{
+  check('amount/plain', evaluateAmount('12.5') === 1250, evaluateAmount('12.5'));
+  check('amount/plus-times', evaluateAmount('12+3×2') === 1800, evaluateAmount('12+3×2'));
+  check('amount/minus-divide', evaluateAmount('10-4÷2') === 800, evaluateAmount('10-4÷2'));
+  check('amount/divide-zero', evaluateAmount('1÷0') === 0, evaluateAmount('1÷0'));
+  check('amount/trailing-operator', evaluateAmount('12+') === 0, evaluateAmount('12+'));
+  check('amount/empty', evaluateAmount('') === 0, evaluateAmount(''));
 }
 
 if (failed) {

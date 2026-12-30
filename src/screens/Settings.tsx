@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, Switch, View } from 'react-native';
 import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Divider, Header, RowItem, Screen, Segmented, useTheme } from '../ui';
@@ -78,6 +78,34 @@ export function SettingsScreen({
         </View>
 
         <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
+          <Text style={{ fontSize: 12, color: t.sub, marginBottom: 8, paddingHorizontal: 4 }}>
+            账本
+          </Text>
+          <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingHorizontal: 16,
+                paddingVertical: 14,
+              }}
+            >
+              <View style={{ width: 28 }}>
+                <Ionicons name="archive-outline" size={19} color={t.sub} />
+              </View>
+              <Text style={{ flex: 1, fontSize: 15, color: t.text }}>全部账户中显示已归档账户</Text>
+              <Switch
+                value={data.settings.showArchivedAccounts}
+                onValueChange={(v) => setSettings({ showArchivedAccounts: v })}
+                trackColor={{ false: t.line, true: t.primary }}
+                thumbColor="#FFFFFF"
+                ios_backgroundColor={t.line}
+              />
+            </View>
+          </Card>
+        </View>
+
+        <View style={{ paddingHorizontal: 16, marginTop: 14 }}>
           <Card>
             <Text style={{ fontSize: 14, fontWeight: '600', color: t.text, marginBottom: 12 }}>
               外观
@@ -95,7 +123,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.8.0
+          一贫如洗 · yprx 1.9.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机

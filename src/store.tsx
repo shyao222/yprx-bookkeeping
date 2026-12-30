@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+﻿import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, {
   createContext,
   useCallback,
@@ -94,7 +94,7 @@ function migrate(raw: any): AppData {
   const accountList: any[] =
     Array.isArray(raw.accounts) && raw.accounts.length ? raw.accounts : base.accounts;
   const data: AppData = {
-    version: 8,
+    version: 9,
     settings: {
       ...base.settings,
       ...(raw.settings ?? {}),
@@ -102,6 +102,8 @@ function migrate(raw: any): AppData {
       timePrecision: raw.settings?.timePrecision === 'minute' ? 'minute' : 'day',
       // 老数据没有 backup 字段，补默认值（每天自动备份）
       backup: { ...base.settings.backup, ...(raw.settings?.backup ?? {}) },
+      // v8 → v9：账本「全部账户」默认不显示已归档账户的记录
+      showArchivedAccounts: raw.settings?.showArchivedAccounts === true,
     },
     categories:
       Array.isArray(raw.categories) && raw.categories.length ? raw.categories : base.categories,
@@ -121,6 +123,7 @@ function migrate(raw: any): AppData {
   // v5 → v6：设置多了 backup（自动备份开关 / 间隔），老数据用默认值
   // v6 → v7：账户多了 archived（归档）字段，设置多了 timePrecision
   // v7 → v8：账户类型细分（余额宝 / 余利宝 / 微信零钱通等），按账户名补类型
+  // v8 → v9：设置多了 showArchivedAccounts（账本全部账户是否显示已归档账户）
   if (from < 8) refreshAccountTypes(data);
   return data;
 }
@@ -136,13 +139,13 @@ type StoreValue = {
   updateCategory: (id: string, patch: Partial<Category>) => void;
   removeCategory: (id: string) => 'deleted' | 'archived';
   moveCategory: (id: string, dir: -1 | 1) => void;
-  /** 拖拽排序：把分类移动到同级的 targetId 位置 */
-  reorderCategory: (id: string, targetId: string) => void;
+  /** 拖拽排序：把分类插入到同级列表（不含被拖项）的 index 位置 */
+  moveCategoryTo: (id: string, index: number) => void;
   addAccount: (input: Omit<Account, 'id' | 'sort'>) => void;
   updateAccount: (id: string, patch: Partial<Account>) => void;
   removeAccount: (id: string) => 'deleted' | 'archived';
-  /** 拖拽排序：把账户移动到另外两个有效账户之间的位置 */
-  reorderAccount: (id: string, targetId: string) => void;
+  /** 拖拽排序：把账户插入到有效账户列表（不含被拖项）的 index 位置 */
+  moveAccountTo: (id: string, index: number) => void;
   setSettings: (patch: Partial<Settings>) => void;
   replaceData: (d: AppData) => void;
   importTxns: (input: {
@@ -327,20 +330,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const reorderCategory = useCallback((id: string, targetId: string) => {
+  const moveCategoryTo = useCallback((id: string, index: number) => {
     setData((d) => {
       const cat = d.categories.find((c) => c.id === id);
-      if (!cat || id === targetId) return d;
+      if (!cat) return d;
       const same = d.categories
         .filter((c) => c.type === cat.type && (c.parentId ?? '') === (cat.parentId ?? ''))
         .sort((a, b) => a.sort - b.sort);
       const from = same.findIndex((c) => c.id === id);
-      const to = same.findIndex((c) => c.id === targetId);
-      if (from < 0 || to < 0) return d;
-      const order = [...same];
-      const [moved] = order.splice(from, 1);
-      order.splice(to, 0, moved);
-      const sortById = new Map(order.map((c, i) => [c.id, i]));
+      if (from < 0) return d;
+      // index 是「同级里去掉被拖项后」的插入位置
+      const others = same.filter((c) => c.id !== id);
+      const to = Math.max(0, Math.min(index, others.length));
+      if (to === from) return d;
+      others.splice(to, 0, cat);
+      const sortById = new Map(others.map((c, i) => [c.id, i]));
       return {
         ...d,
         categories: d.categories.map((c) =>
@@ -381,24 +385,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /** 账户拖拽排序：只在当前显示的有效账户里调整顺序，隐藏 / 归档账户不受影响 */
-  const reorderAccount = useCallback((id: string, targetId: string) => {
+  const moveAccountTo = useCallback((id: string, index: number) => {
     setData((d) => {
       const acc = d.accounts.find((a) => a.id === id);
-      if (!acc || id === targetId) return d;
+      if (!acc || acc.hidden || acc.archived) return d;
       const active = d.accounts
         .filter((a) => !a.hidden && !a.archived)
         .sort((a, b) => a.sort - b.sort);
       const from = active.findIndex((a) => a.id === id);
-      const to = active.findIndex((a) => a.id === targetId);
-      if (from < 0 || to < 0) return d;
-      const order = [...active];
-      const [moved] = order.splice(from, 1);
-      order.splice(to, 0, moved);
+      if (from < 0) return d;
+      // index 是「有效账户里去掉被拖项后」的插入位置
+      const others = active.filter((a) => a.id !== id);
+      const to = Math.max(0, Math.min(index, others.length));
+      if (to === from) return d;
+      others.splice(to, 0, acc);
       // 隐藏 / 归档账户排在有效账户之后，并统一重排 sort 避免出现重复值
       const rest = d.accounts
         .filter((a) => a.hidden || a.archived)
         .sort((a, b) => a.sort - b.sort);
-      const all = [...order, ...rest];
+      const all = [...others, ...rest];
       const sortById = new Map(all.map((a, i) => [a.id, i]));
       return {
         ...d,
@@ -572,11 +577,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateCategory,
       removeCategory,
       moveCategory,
-      reorderCategory,
+      moveCategoryTo,
       addAccount,
       updateAccount,
       removeAccount,
-      reorderAccount,
+      moveAccountTo,
       setSettings,
       replaceData,
       importTxns,
@@ -597,11 +602,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateCategory,
       removeCategory,
       moveCategory,
-      reorderCategory,
+      moveCategoryTo,
       addAccount,
       updateAccount,
       removeAccount,
-      reorderAccount,
+      moveAccountTo,
       setSettings,
       replaceData,
       importTxns,

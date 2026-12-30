@@ -26,13 +26,16 @@ type DragInfo = {
 export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { data, addCategory, updateCategory, removeCategory, reorderCategory } = useStore();
+  const { data, addCategory, updateCategory, removeCategory, moveCategoryTo } = useStore();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [target, setTarget] = useState<EditorTarget | null>(null);
   /** 排序模式：分类右侧显示三根横杠，按住拖动调整同级顺序 */
   const [sorting, setSorting] = useState(false);
   const [drag, setDrag] = useState<string | null>(null);
-  const [dropKey, setDropKey] = useState<string | null>(null);
+  /** 拖拽时的插入位置：哪个同级列表 + 去掉被拖项后的插入下标 */
+  const [drop, setDrop] = useState<{ list: string; index: number } | null>(null);
+  /** 当前拖拽信息，渲染插入位置指示线用 */
+  const [activeDrag, setActiveDrag] = useState<DragInfo | null>(null);
   const dragRef = useRef<DragInfo | null>(null);
   const layouts = useRef<Record<string, LayoutRect>>({});
   const dragPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
@@ -54,7 +57,8 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     dragRef.current = null;
     dragPan.setValue({ x: 0, y: 0 });
     setDrag(null);
-    setDropKey(null);
+    setDrop(null);
+    setActiveDrag(null);
   };
 
   const keyOfSibling = (info: DragInfo, id: string) =>
@@ -62,38 +66,52 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
       ? rootKey(info.type, id)
       : childKey(info.parentId ?? '', id);
 
-  /** 把拖拽中的分类中心 / 一级分类标题中心换算成屏幕内的位置，找最近的同级项 */
-  const findTargetKey = (info: DragInfo, dx: number, dy: number) => {
+  const listKeyOf = (info: DragInfo) =>
+    info.kind === 'root' ? `r:${info.type}` : `c:${info.parentId ?? ''}`;
+
+  /**
+   * 把拖拽位置换算成「同级其他项之间」的插入下标。
+   * 一级分类是纵向列表；二级分类是图标网格，按最近的格子判断前后。
+   */
+  const dropIndexFor = (info: DragInfo, dx: number, dy: number) => {
+    const others = info.ids.filter((id) => id !== info.id);
     const px = info.rect.x + info.rect.width / 2 + dx;
-    const py =
-      (info.kind === 'root' ? info.rect.y + 27 : info.rect.y + info.rect.height / 2) + dy;
-    let nearestKey = info.key;
-    let nearestDist = Number.POSITIVE_INFINITY;
-    for (const id of info.ids) {
-      const key = keyOfSibling(info, id);
-      const rect = layouts.current[key] ?? (id === info.id ? info.rect : undefined);
-      if (!rect) continue;
-      if (px >= rect.x && px <= rect.x + rect.width && py >= rect.y && py <= rect.y + rect.height) {
-        return key;
+    const py = info.rect.y + (info.kind === 'root' ? 27 : info.rect.height / 2) + dy;
+    if (info.kind === 'root') {
+      for (let i = 0; i < others.length; i += 1) {
+        const rect = layouts.current[keyOfSibling(info, others[i])];
+        if (!rect) continue;
+        if (py < rect.y + 27) return i;
       }
+      return others.length;
+    }
+    let best = others.length;
+    let bestDist = Number.POSITIVE_INFINITY;
+    let before = false;
+    for (let i = 0; i < others.length; i += 1) {
+      const rect = layouts.current[keyOfSibling(info, others[i])];
+      if (!rect) continue;
       const cx = rect.x + rect.width / 2;
       const cy = rect.y + rect.height / 2;
-      const dist = (cx - px) * (cx - px) + (cy - py) * (cy - py);
-      if (dist < nearestDist) {
-        nearestDist = dist;
-        nearestKey = key;
+      const dist = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+        before = py < cy || (Math.abs(py - cy) < rect.height / 2 && px < cx);
       }
     }
-    return nearestKey;
+    return best + (before ? 0 : 1);
   };
 
   const beginDrag = (info: Omit<DragInfo, 'rect'>) => {
     if (!sorting) return;
     const rect = layouts.current[info.key];
     if (!rect) return;
-    dragRef.current = { ...info, rect };
+    const full = { ...info, rect };
+    dragRef.current = full;
     dragPan.setValue({ x: 0, y: 0 });
-    setDropKey(null);
+    setDrop(null);
+    setActiveDrag(full);
     setDrag(info.key);
   };
 
@@ -101,9 +119,11 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     const info = dragRef.current;
     if (!info) return;
     dragPan.setValue({ x: gs.dx, y: gs.dy });
-    const key = findTargetKey(info, gs.dx, gs.dy);
-    const next = key === info.key ? null : key;
-    setDropKey((prev) => (prev === next ? prev : next));
+    const list = listKeyOf(info);
+    const index = dropIndexFor(info, gs.dx, gs.dy);
+    setDrop((prev) =>
+      prev && prev.list === list && prev.index === index ? prev : { list, index },
+    );
   };
 
   const endDrag = (gs: PanResponderGestureState) => {
@@ -112,13 +132,11 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
       resetDrag();
       return;
     }
-    const targetKey = findTargetKey(info, gs.dx, gs.dy);
-    if (targetKey !== info.key) {
-      const targetId = info.ids.find((id) => keyOfSibling(info, id) === targetKey);
-      if (targetId) {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-        reorderCategory(info.id, targetId);
-      }
+    const targetIndex = dropIndexFor(info, gs.dx, gs.dy);
+    const from = info.ids.indexOf(info.id);
+    if (targetIndex !== from) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      moveCategoryTo(info.id, targetIndex);
     }
     resetDrag();
   };
@@ -162,17 +180,51 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
           const roots = data.categories
             .filter((c) => c.type === g.type && !c.parentId && !c.archived)
             .sort((a, b) => a.sort - b.sort);
+          const rootList = `r:${g.type}`;
+          // 一级分类拖拽时，插入位置指示线的 y（两个一级分类之间）
+          let rootDropY: number | null = null;
+          if (activeDrag?.kind === 'root' && drop?.list === rootList) {
+            const others = activeDrag.ids.filter((id) => id !== activeDrag.id);
+            if (others.length) {
+              if (drop.index < others.length) {
+                rootDropY = layouts.current[rootKey(g.type, others[drop.index])]?.y ?? null;
+              } else {
+                const last = layouts.current[rootKey(g.type, others[others.length - 1])];
+                rootDropY = last ? last.y + last.height : null;
+              }
+            }
+          }
           return (
             <View key={g.type} style={{ paddingHorizontal: 16, marginTop: 12 }}>
               <View style={{ marginBottom: 8, paddingHorizontal: 4 }}>
                 <Text style={{ fontSize: 13, color: t.sub }}>{g.title}</Text>
               </View>
 
-              <Card style={{ padding: 0, overflow: 'hidden' }}>
+              <Card style={{ padding: 0 }}>
                 {roots.map((root, i) => {
                   const kids = childrenOf(data, root.id);
                   const open = !!expanded[root.id];
                   const rKey = rootKey(g.type, root.id);
+                  const childList = `c:${root.id}`;
+                  // 二级分类拖拽时，插入位置（图标网格里的竖线）
+                  let childDrop: { left: number; top: number; height: number } | null = null;
+                  if (
+                    open &&
+                    activeDrag?.kind === 'child' &&
+                    activeDrag.parentId === root.id &&
+                    drop?.list === childList
+                  ) {
+                    const others = activeDrag.ids.filter((id) => id !== activeDrag.id);
+                    if (drop.index < others.length) {
+                      const r = layouts.current[childKey(root.id, others[drop.index])];
+                      if (r) childDrop = { left: r.x - 4, top: r.y + 4, height: r.height - 8 };
+                    } else if (others.length) {
+                      const r = layouts.current[
+                        childKey(root.id, others[others.length - 1])
+                      ];
+                      if (r) childDrop = { left: r.x + r.width - 1, top: r.y + 4, height: r.height - 8 };
+                    }
+                  }
                   const rootInfo = {
                     key: rKey,
                     kind: 'root' as const,
@@ -202,7 +254,6 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                           flexDirection: 'row',
                           alignItems: 'center',
                           paddingHorizontal: 16,
-                          backgroundColor: dropKey === rKey ? t.primarySoft : 'transparent',
                         }}
                       >
                         <Pressable
@@ -324,7 +375,6 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                                 onLayout={(e) => saveLayout(kKey, e)}
                                 style={[
                                   styles.kidCell,
-                                  dropKey === kKey && { backgroundColor: t.primarySoft, borderRadius: 16 },
                                   draggingKid && {
                                     ...styles.draggingChild,
                                     backgroundColor: t.card,
@@ -389,6 +439,22 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                               <Text style={{ fontSize: 10.5, color: t.sub, marginTop: 4 }}>添加</Text>
                             </Pressable>
                           )}
+                          {childDrop ? (
+                            <View
+                              pointerEvents="none"
+                              style={{
+                                position: 'absolute',
+                                left: childDrop.left,
+                                top: childDrop.top,
+                                width: 3,
+                                height: Math.max(childDrop.height, 24),
+                                borderRadius: 2,
+                                backgroundColor: t.primary,
+                                zIndex: 20,
+                                elevation: 20,
+                              }}
+                            />
+                          ) : null}
                         </View>
                       ) : null}
 
@@ -396,6 +462,22 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                     </Animated.View>
                   );
                 })}
+                {rootDropY !== null ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      left: 12,
+                      right: 12,
+                      top: Math.max(0, rootDropY - 1.5),
+                      height: 3,
+                      borderRadius: 2,
+                      backgroundColor: t.primary,
+                      zIndex: 30,
+                      elevation: 30,
+                    }}
+                  />
+                ) : null}
               </Card>
             </View>
           );

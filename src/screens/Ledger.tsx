@@ -32,13 +32,23 @@ export function LedgerScreen({
   const [query, setQuery] = useState('');
   const [picker, setPicker] = useState<null | 'account' | 'category'>(null);
 
-  const scopedTxns = useMemo(
-    () =>
-      allTime
-        ? data.txns
-        : data.txns.filter((txn) => monthKeyOf(txn.occurredAt) === month),
-    [data.txns, month, allTime],
+  const archivedIds = useMemo(
+    () => new Set(data.accounts.filter((a) => a.archived).map((a) => a.id)),
+    [data.accounts],
   );
+
+  const scopedTxns = useMemo(() => {
+    const inRange = allTime
+      ? data.txns
+      : data.txns.filter((txn) => monthKeyOf(txn.occurredAt) === month);
+    // 「全部账户」默认不看已归档账户的记录；显式筛了某个账户时按用户选择展示
+    if (data.settings.showArchivedAccounts || accountId) return inRange;
+    return inRange.filter(
+      (txn) =>
+        !archivedIds.has(txn.accountId) &&
+        !(txn.toAccountId && archivedIds.has(txn.toAccountId)),
+    );
+  }, [data.txns, data.settings.showArchivedAccounts, month, allTime, archivedIds, accountId]);
 
   const totalExpense = scopedTxns.reduce((s, x) => s + (x.type === 'expense' ? x.amount : 0), 0);
   const totalIncome = scopedTxns.reduce((s, x) => s + (x.type === 'income' ? x.amount : 0), 0);

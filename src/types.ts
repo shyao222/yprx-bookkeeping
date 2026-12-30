@@ -87,10 +87,12 @@ export interface Settings {
   timePrecision: TimePrecision;
   /** 自动备份：是否开启 + 间隔（每天 / 每周 / 每月） */
   backup: { auto: boolean; every: BackupEvery };
+  /** 账本在「全部账户」范围里是否显示已归档账户的记账记录 */
+  showArchivedAccounts: boolean;
 }
 
 export interface AppData {
-  version: 8;
+  version: 9;
   settings: Settings;
   categories: Category[];
   accounts: Account[];
