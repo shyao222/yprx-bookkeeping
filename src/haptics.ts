@@ -1,15 +1,31 @@
 import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
+
+/** Android 14 (API 34) 起才有 Segment_Frequent_Tick 这类系统级超轻触感 */
+const ANDROID_LIGHTEST_SDK = 34;
 
 /**
- * 全局轻触反馈。
- * 使用 expo-haptics 的 Soft 冲击：Android 上是 30% 振幅的短震动，比直接
- * Vibration.vibrate() 的默认振幅轻很多；设备不支持时静默忽略。
+ * Android 14+ 使用系统 HapticFeedbackConstants.SEGMENT_FREQUENT_TICK，
+ * 这是系统里最轻的一档触感；如果设备不支持再退回 expo-haptics 的 Soft。
  */
+function androidLightest(): boolean {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < ANDROID_LIGHTEST_SDK) {
+    return false;
+  }
+  Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Segment_Frequent_Tick).catch(() =>
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft).catch(() => {}),
+  );
+  return true;
+}
+
+/** 全局轻触反馈 */
 export function tapHaptic(): void {
+  if (androidLightest()) return;
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft).catch(() => {});
 }
 
-/** 选项切换 / 滚轮停靠这类“选中”反馈，同样是轻量级 */
+/** 选项切换 / 滚轮停靠这类“选中”反馈，同样用最轻的一档 */
 export function selectHaptic(): void {
+  if (androidLightest()) return;
   Haptics.selectionAsync().catch(() => {});
 }

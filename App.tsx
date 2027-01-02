@@ -3,7 +3,7 @@ import { BlurView, BlurTargetView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, BackHandler, LayoutAnimation, Platform, Pressable, UIManager, View, useColorScheme } from 'react-native';
+  ActivityIndicator, BackHandler, Platform, Pressable, UIManager, View, useColorScheme } from 'react-native';
 import { Text } from './src/Text';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountDetailScreen } from './src/screens/AccountDetail';
@@ -136,7 +136,8 @@ function Root() {
 
   const changeTab = (next: TabKey) => {
     if (next === tab) return;
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    // Tab 切换交给下面的 PageTransition 做淡入上移；这里如果再加 LayoutAnimation，
+    // 会和模糊背景的刷新叠在一起，切换瞬间底部磨砂栏会闪一下暗色边框。
     setTab(next);
   };
 
@@ -195,8 +196,9 @@ function Root() {
   } else {
     content = (
       <View style={{ flex: 1, backgroundColor: t.bg }}>
-        {/* 磨砂要模糊的内容：三个 Tab 的页面 */}
-        <BlurTargetView ref={targetRef} style={{ flex: 1 }}>
+        {/* 磨砂要模糊的内容：三个 Tab 的页面。
+            给目标视图铺一层不透明的 bg，页面淡入淡出时磨砂不会采到透明/黑色像素。 */}
+        <BlurTargetView ref={targetRef} style={{ flex: 1, backgroundColor: t.bg }}>
           <PageTransition key={tab} mode="fade">
             {tab === 'ledger' ? (
               <LedgerScreen onOpenEntry={openEntry} onOpenSettings={() => pushSub('settings')} />

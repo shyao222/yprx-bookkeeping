@@ -40,6 +40,8 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   /** 当前拖拽信息，渲染插入位置指示线用 */
   const [activeDrag, setActiveDrag] = useState<DragInfo | null>(null);
   const dragRef = useRef<DragInfo | null>(null);
+  /** 当前空隙位置；只在变化时触发一次布局动画 */
+  const dropRef = useRef<{ list: string; index: number } | null>(null);
   const layouts = useRef<Record<string, LayoutRect>>({});
   const dragPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
 
@@ -59,6 +61,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const resetDrag = () => {
     dragRef.current = null;
     dragPan.setValue({ x: 0, y: 0 });
+    dropRef.current = null;
     setDrag(null);
     setDrop(null);
     setActiveDrag(null);
@@ -119,7 +122,8 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     const from = info.ids.indexOf(info.id);
     dragRef.current = full;
     dragPan.setValue({ x: 0, y: 0 });
-    setDrop({ list: listKeyOf(info), index: from });
+    dropRef.current = { list: listKeyOf(info), index: from };
+    setDrop(dropRef.current);
     setActiveDrag(full);
     setDrag(info.key);
   };
@@ -130,9 +134,13 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     dragPan.setValue({ x: gs.dx, y: gs.dy });
     const list = listKeyOf(info);
     const index = dropIndexFor(info, gs.dx, gs.dy);
-    setDrop((prev) =>
-      prev && prev.list === list && prev.index === index ? prev : { list, index },
-    );
+    if (dropRef.current && dropRef.current.list === list && dropRef.current.index === index) {
+      return;
+    }
+    dropRef.current = { list, index };
+    // 其他分类让出 / 收回空隙时平滑地上下移动
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setDrop(dropRef.current);
   };
 
   const endDrag = (gs: PanResponderGestureState) => {

@@ -40,6 +40,8 @@ export function AssetsScreen({
   /** 被拖行开始拖动时的位置 / 高度，用来定位悬浮行和占位空隙 */
   const [dragRect, setDragRect] = useState<LayoutRect | null>(null);
   const dragRef = useRef<DragInfo | null>(null);
+  /** 当前空隙位置；变化时才触发一次布局动画，避免每次 touchMove 都重启动画 */
+  const dropIndexRef = useRef<number | null>(null);
   const touchStartY = useRef(0);
   const lastDy = useRef(0);
   /** 长按 / 拖动之后松手不应触发进入账户详情 */
@@ -71,6 +73,7 @@ export function AssetsScreen({
     dragRef.current = null;
     lastDy.current = 0;
     dragPan.setValue({ x: 0, y: 0 });
+    dropIndexRef.current = null;
     setDrag(null);
     setDropIndex(null);
     setDragRect(null);
@@ -109,6 +112,7 @@ export function AssetsScreen({
     };
     lastDy.current = 0;
     dragPan.setValue({ x: 0, y: 0 });
+    dropIndexRef.current = index;
     setDragRect(rect);
     setDropIndex(index);
     setDrag(id);
@@ -125,7 +129,11 @@ export function AssetsScreen({
     lastDy.current = dy;
     dragPan.setValue({ x: 0, y: dy });
     const idx = insertIndexFor(info, dy);
-    setDropIndex((prev) => (prev === idx ? prev : idx));
+    if (dropIndexRef.current === idx) return;
+    dropIndexRef.current = idx;
+    // 其他行让出 / 收回空隙时平滑地上下移动
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setDropIndex(idx);
   };
 
   /** 松手即排序完成，不需要再点确认 */
