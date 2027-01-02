@@ -87,6 +87,7 @@ src/
   store.tsx          状态、持久化、迁移、快照、导入批次
   ui.tsx             主题、基础组件、页面切换动画
   Text.tsx           全局文字组件（Android 显式字体族，避免系统字体加粗时缺字）
+  haptics.ts         轻触反馈封装（expo-haptics Soft / selection）
   DragHandle.tsx     分类排序用的三根横杠拖拽把手
   CalendarSheet.tsx  白色日历选择器（圆形日期 + 电子表式时间滚轮）
   AccountEditor.tsx  新建 / 修改账户（类型列表 + 银行图标网格）

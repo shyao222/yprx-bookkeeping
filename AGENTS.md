@@ -31,6 +31,7 @@ src/import/csv.ts    CSV 解析、表头识别、字段映射、转账、去重�
 src/import/entities.ts 导入时按名字补全账户 / 分类（纯函数，可单测）
 src/ui.tsx           主题 Context + Card/Segmented/TxnRow/PageTransition/SlideOver/CircleButton 等
 src/Text.tsx         全局 Text 包装（Android 显式 sans-serif，避免系统字体加粗 / 替换时缺字）
+src/haptics.ts       轻触反馈封装（expo-haptics Soft / selection）
 src/DragHandle.tsx   分类排序用的三根横杠拖拽把手
 src/CalendarSheet.tsx 记账用的白色日历（固定浅色） + 电子表式时间滚轮
 src/AccountEditor.tsx 新建 / 修改账户（选择类型列表 + 银行图标网格）
