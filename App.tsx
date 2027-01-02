@@ -136,8 +136,8 @@ function Root() {
 
   const changeTab = (next: TabKey) => {
     if (next === tab) return;
-    // Tab 切换交给下面的 PageTransition 做淡入上移；这里如果再加 LayoutAnimation，
-    // 会和模糊背景的刷新叠在一起，切换瞬间底部磨砂栏会闪一下暗色边框。
+    // Tab 切换交给下面的 PageTransition 做淡入上移；不要再叠加 LayoutAnimation，
+    // 否则页面淡入淡出时容易闪烁。
     setTab(next);
   };
 
@@ -320,6 +320,11 @@ function TabBar({
           borderWidth: 1,
           borderColor: t.glassBorder,
           backgroundColor: t.glass,
+          shadowColor: '#000',
+          shadowOpacity: 0.12,
+          shadowRadius: 20,
+          shadowOffset: { width: 0, height: 8 },
+          elevation: 10,
         }}
       >
         {TABS.map((item) => {
@@ -380,6 +385,11 @@ function TabBar({
             borderWidth: 1,
             borderColor: t.glassBorder,
             backgroundColor: t.glass,
+            shadowColor: '#000',
+            shadowOpacity: 0.12,
+            shadowRadius: 20,
+            shadowOffset: { width: 0, height: 8 },
+            elevation: 10,
           }}
         >
           <Ionicons name="add" size={30} color={t.text} />

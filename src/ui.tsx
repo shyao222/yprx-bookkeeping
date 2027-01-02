@@ -43,6 +43,8 @@ export function PageTransition({
 
   return (
     <Animated.View
+      // Android 下离屏合成后再整体透明，避免页面淡入淡出时卡片阴影变成一圈黑边
+      needsOffscreenAlphaCompositing={mode === 'fade'}
       style={{
         flex: 1,
         opacity: mode === 'fade' ? v : 1,
