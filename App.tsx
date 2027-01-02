@@ -8,6 +8,7 @@ import { Text } from './src/Text';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountDetailScreen } from './src/screens/AccountDetail';
 import { EntrySheet } from './src/EntrySheet';
+import { tapHaptic } from './src/haptics';
 import { AssetsScreen } from './src/screens/Assets';
 import { BackupScreen } from './src/screens/Backup';
 import { ImportScreen } from './src/screens/Import';
@@ -246,6 +247,7 @@ function Root() {
           <Text style={{ color: t.bg, flex: 1, fontSize: 13 }}>已删除一笔记录</Text>
           <Pressable
             onPress={() => {
+              tapHaptic();
               restoreTxn(deleted);
               setDeleted(null);
             }}
@@ -328,7 +330,10 @@ function TabBar({
           return (
             <Pressable
               key={item.key}
-              onPress={() => onChange(item.key)}
+              onPress={() => {
+                tapHaptic();
+                onChange(item.key);
+              }}
               style={{
                 flex: 1,
                 height: '100%',
@@ -359,7 +364,10 @@ function TabBar({
       </BlurView>
 
       <Pressable
-        onPress={onAdd}
+        onPress={() => {
+          tapHaptic();
+          onAdd();
+        }}
         accessibilityRole="button"
         accessibilityLabel="记一笔"
         style={({ pressed }) => ({ width: 62, height: 62, opacity: pressed ? 0.75 : 1 })}

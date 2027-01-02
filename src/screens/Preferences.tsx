@@ -5,6 +5,7 @@ import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Divider, Header, RowItem, Screen, useTheme } from '../ui';
 import { useStore } from '../store';
+import { selectHaptic, tapHaptic } from '../haptics';
 
 /**
  * 记账偏好：从记账界面右上角的齿轮进入。
@@ -35,7 +36,10 @@ export function PreferencesPanel({ onOpenCategories }: { onOpenCategories: () =>
           <Text style={{ flex: 1, fontSize: 15, color: t.text }}>记账时间精确到分钟</Text>
           <Switch
             value={minute}
-            onValueChange={(v) => setSettings({ timePrecision: v ? 'minute' : 'day' })}
+            onValueChange={(v) => {
+              selectHaptic();
+              setSettings({ timePrecision: v ? 'minute' : 'day' });
+            }}
             trackColor={{ false: t.line, true: t.primary }}
             thumbColor="#FFFFFF"
             ios_backgroundColor={t.line}
@@ -60,7 +64,13 @@ export function PreferencesScreen({
       <Header
         title="记账偏好设置"
         left={
-          <Pressable onPress={onBack} hitSlop={12}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              onBack();
+            }}
+            hitSlop={12}
+          >
             <Ionicons name="chevron-back" size={24} color={t.text} />
           </Pressable>
         }

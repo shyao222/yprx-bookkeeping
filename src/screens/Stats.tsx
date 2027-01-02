@@ -6,6 +6,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { CalendarSheet } from '../CalendarSheet';
 import { Card, CircleButton, Empty, Screen, Segmented, SettingsButton, useTheme } from '../ui';
 import { useStore } from '../store';
+import { tapHaptic } from '../haptics';
 import { AppData } from '../types';
 import {
   categoryTotalsInRange,
@@ -355,14 +356,20 @@ export function StatsScreen({ onOpenSettings }: { onOpenSettings: () => void }) 
           {mode === 'range' ? (
             <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginTop: 10 }}>
               <Pressable
-                onPress={() => setPicker('start')}
+                onPress={() => {
+                  tapHaptic();
+                  setPicker('start');
+                }}
                 style={[styles.datePill, { backgroundColor: t.card }]}
               >
                 <Ionicons name="calendar-outline" size={14} color={t.sub} />
                 <Text style={{ fontSize: 12, color: t.text }}>开始 {dateKey(range.start)}</Text>
               </Pressable>
               <Pressable
-                onPress={() => setPicker('end')}
+                onPress={() => {
+                  tapHaptic();
+                  setPicker('end');
+                }}
                 style={[styles.datePill, { backgroundColor: t.card }]}
               >
                 <Ionicons name="calendar-outline" size={14} color={t.sub} />
@@ -416,10 +423,14 @@ export function StatsScreen({ onOpenSettings }: { onOpenSettings: () => void }) 
                 return (
                   <View key={r.category.id}>
                     <Pressable
-                      onPress={() =>
-                        hasKids &&
-                        setExpanded((prev) => ({ ...prev, [r.category.id]: !prev[r.category.id] }))
-                      }
+                      onPress={() => {
+                        if (!hasKids) return;
+                        tapHaptic();
+                        setExpanded((prev) => ({
+                          ...prev,
+                          [r.category.id]: !prev[r.category.id],
+                        }));
+                      }}
                       style={({ pressed }) => ({
                         flexDirection: 'row',
                         alignItems: 'center',

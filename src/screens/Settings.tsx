@@ -5,6 +5,7 @@ import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Divider, Header, RowItem, Screen, Segmented, useTheme } from '../ui';
 import { useStore } from '../store';
+import { selectHaptic, tapHaptic } from '../haptics';
 import { toCSV } from '../utils';
 
 /**
@@ -40,7 +41,13 @@ export function SettingsScreen({
       <Header
         title="设置"
         left={
-          <Pressable onPress={onBack} hitSlop={12}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              onBack();
+            }}
+            hitSlop={12}
+          >
             <Ionicons name="chevron-back" size={24} color={t.text} />
           </Pressable>
         }
@@ -96,7 +103,10 @@ export function SettingsScreen({
               <Text style={{ flex: 1, fontSize: 15, color: t.text }}>全部账户中显示已归档账户</Text>
               <Switch
                 value={data.settings.showArchivedAccounts}
-                onValueChange={(v) => setSettings({ showArchivedAccounts: v })}
+                onValueChange={(v) => {
+                  selectHaptic();
+                  setSettings({ showArchivedAccounts: v });
+                }}
                 trackColor={{ false: t.line, true: t.primary }}
                 thumbColor="#FFFFFF"
                 ios_backgroundColor={t.line}
@@ -123,7 +133,7 @@ export function SettingsScreen({
         </View>
 
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 12, marginTop: 24 }}>
-          一贫如洗 · yprx 1.9.0
+          一贫如洗 · yprx 1.10.0
         </Text>
         <Text style={{ textAlign: 'center', color: t.sub, fontSize: 11, marginTop: 4 }}>
           数据仅保存在本机

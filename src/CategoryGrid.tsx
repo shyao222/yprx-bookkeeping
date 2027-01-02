@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
+import { tapHaptic } from './haptics';
 import { Category } from './types';
 import { RoundIcon, useTheme } from './ui';
 
@@ -25,7 +26,10 @@ export function IconCell({
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tapHaptic();
+        onPress();
+      }}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={styles.cell}

@@ -9,6 +9,7 @@ import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, Divider, Header, RowItem, Screen, Segmented, useTheme } from '../ui';
 import { useStore } from '../store';
+import { selectHaptic, tapHaptic } from '../haptics';
 import { BackupEvery } from '../types';
 import { fmtBytes, ymd } from '../utils';
 
@@ -48,6 +49,7 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
   const refresh = async () => setSnaps(await listSnapshots());
 
   const removeSnapshot = (s: { key: string; day: string }) => {
+    tapHaptic();
     Alert.alert('删除这份快照？', `${s.day} 的本机快照会从手机上删除，删除后无法再恢复。`, [
       { text: '取消', style: 'cancel' },
       {
@@ -160,7 +162,13 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
       <Header
         title="备份与恢复"
         left={
-          <Pressable onPress={onBack} hitSlop={12}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              onBack();
+            }}
+            hitSlop={12}
+          >
             <Ionicons name="chevron-back" size={24} color={t.text} />
           </Pressable>
         }
@@ -180,9 +188,10 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
               </View>
               <Switch
                 value={auto}
-                onValueChange={(v) =>
-                  setSettings({ backup: { ...data.settings.backup, auto: v } })
-                }
+                onValueChange={(v) => {
+                  selectHaptic();
+                  setSettings({ backup: { ...data.settings.backup, auto: v } });
+                }}
                 trackColor={{ false: t.card2, true: `${t.primary}80` }}
                 thumbColor={auto ? t.primary : t.sub}
               />
@@ -239,7 +248,8 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
                   {i > 0 ? <Divider /> : null}
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Pressable
-                      onPress={() =>
+                      onPress={() => {
+                        tapHaptic();
                         Alert.alert('恢复备份', `用 ${s.day} 的数据覆盖当前数据？`, [
                           { text: '取消', style: 'cancel' },
                           {
@@ -247,6 +257,7 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
                             style: 'destructive',
                             onPress: async () => {
                               try {
+                                tapHaptic();
                                 await restoreSnapshot(s.key);
                                 Alert.alert('已恢复', `已恢复到 ${s.day} 的备份`);
                               } catch (e) {
@@ -254,8 +265,8 @@ export function BackupScreen({ onBack }: { onBack: () => void }) {
                               }
                             },
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       style={({ pressed }) => ({
                         flex: 1,
                         flexDirection: 'row',

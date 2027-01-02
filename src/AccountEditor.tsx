@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from './AccountIcon';
 import { ACCOUNT_TYPE_GROUPS, accountTypeLabel } from './accountTypes';
 import { BANKS } from './banks';
+import { tapHaptic } from './haptics';
 import { radius, space } from './theme';
 import { Account } from './types';
 import { useTheme } from './ui';
@@ -51,6 +52,7 @@ export function AccountEditor({
 
   const save = () => {
     if (!canSave) return;
+    tapHaptic();
     onSave({
       name: name.trim(),
       type,
@@ -60,6 +62,7 @@ export function AccountEditor({
   };
 
   const chooseType = (next: Account['type']) => {
+    tapHaptic();
     setType(next);
     if (next !== 'debit' && next !== 'credit') setBank(undefined);
     setPickingType(false);
@@ -105,7 +108,10 @@ export function AccountEditor({
                 }}
               >
                 <Pressable
-                  onPress={() => setPickingType(false)}
+                  onPress={() => {
+                    tapHaptic();
+                    setPickingType(false);
+                  }}
                   hitSlop={12}
                   style={{ width: 34 }}
                 >
@@ -181,7 +187,13 @@ export function AccountEditor({
                   marginBottom: 14,
                 }}
               >
-                <Pressable onPress={onClose} hitSlop={10}>
+                <Pressable
+                  onPress={() => {
+                    tapHaptic();
+                    onClose();
+                  }}
+                  hitSlop={10}
+                >
                   <Text style={{ fontSize: 15, color: t.sub }}>取消</Text>
                 </Pressable>
                 <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>
@@ -219,7 +231,10 @@ export function AccountEditor({
                   <View>
                     <Text style={{ fontSize: 12, color: t.sub, marginBottom: 6 }}>账户类型</Text>
                     <Pressable
-                      onPress={() => setPickingType(true)}
+                      onPress={() => {
+                        tapHaptic();
+                        setPickingType(true);
+                      }}
                       style={({ pressed }) => ({
                         height: 54,
                         borderRadius: radius.md,
@@ -247,7 +262,10 @@ export function AccountEditor({
                           return (
                             <Pressable
                               key={b.id}
-                              onPress={() => setBank(b.id)}
+                              onPress={() => {
+                                tapHaptic();
+                                setBank(b.id);
+                              }}
                               style={{ width: '20%', alignItems: 'center', paddingVertical: 6 }}
                             >
                               <View

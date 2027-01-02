@@ -8,6 +8,7 @@ import { AccountAvatar } from '../AccountIcon';
 import { AccountEditor } from '../AccountEditor';
 import { Card, CircleButton, Divider, Empty, Screen, TxnRow, useTheme } from '../ui';
 import { useStore } from '../store';
+import { tapHaptic } from '../haptics';
 import { Txn } from '../types';
 import {
   accountSubtitle,
@@ -79,7 +80,13 @@ export function AccountDetailScreen({
       <Screen>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
           <Text style={{ color: t.sub, fontSize: 14 }}>账户不存在或已删除</Text>
-          <Pressable onPress={onBack} hitSlop={10}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              onBack();
+            }}
+            hitSlop={10}
+          >
             <Text style={{ color: t.primary, fontSize: 14 }}>返回资产</Text>
           </Pressable>
         </View>
@@ -153,7 +160,14 @@ export function AccountDetailScreen({
   return (
     <Screen>
       <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12} style={{ width: 34 }}>
+        <Pressable
+          onPress={() => {
+            tapHaptic();
+            onBack();
+          }}
+          hitSlop={12}
+          style={{ width: 34 }}
+        >
           <Ionicons name="chevron-back" size={26} color={t.text} />
         </Pressable>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
@@ -297,7 +311,13 @@ export function AccountDetailScreen({
               }}
             >
               <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>{account.name}</Text>
-              <Pressable onPress={closeActions} hitSlop={10}>
+              <Pressable
+                onPress={() => {
+                  tapHaptic();
+                  closeActions();
+                }}
+                hitSlop={10}
+              >
                 <Ionicons name="close" size={22} color={t.sub} />
               </Pressable>
             </View>
@@ -354,7 +374,10 @@ function ActionRow({
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tapHaptic();
+        onPress();
+      }}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',

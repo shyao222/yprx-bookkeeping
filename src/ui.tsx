@@ -4,6 +4,7 @@ import { Animated, Easing, Pressable, StyleSheet, View, ViewStyle, useWindowDime
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from './store';
+import { tapHaptic } from './haptics';
 import { light, radius, space, Theme } from './theme';
 import { Txn } from './types';
 import { accountName, categoryLabel, money, monthLabel, shiftMonth, timeOf } from './utils';
@@ -180,7 +181,14 @@ export function IconButton({
 }) {
   const t = useTheme();
   return (
-    <Pressable onPress={onPress} hitSlop={12} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+    <Pressable
+      onPress={() => {
+        tapHaptic();
+        onPress?.();
+      }}
+      hitSlop={12}
+      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+    >
       <Ionicons name={name} size={size} color={color ?? t.text} />
     </Pressable>
   );
@@ -212,7 +220,14 @@ export function CircleButton({
   const t = useTheme();
   return (
     <Pressable
-      onPress={disabled ? undefined : onPress}
+      onPress={
+        disabled
+          ? undefined
+          : () => {
+              tapHaptic();
+              onPress?.();
+            }
+      }
       hitSlop={6}
       disabled={disabled}
       accessibilityRole="button"
@@ -237,7 +252,10 @@ export function SettingsButton({ onPress }: { onPress: () => void }) {
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tapHaptic();
+        onPress();
+      }}
       hitSlop={12}
       accessibilityRole="button"
       accessibilityLabel="设置"
@@ -263,7 +281,10 @@ export function SheetRow({
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tapHaptic();
+        onPress();
+      }}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -308,7 +329,10 @@ export function Segmented<T extends string>({
         return (
           <Pressable
             key={o.value}
-            onPress={() => onChange(o.value)}
+            onPress={() => {
+              tapHaptic();
+              onChange(o.value);
+            }}
             style={[
               styles.segment,
               { backgroundColor: active ? t.card : 'transparent' },
@@ -339,7 +363,14 @@ export function Chip({
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              tapHaptic();
+              onPress();
+            }
+          : undefined
+      }
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -389,13 +420,25 @@ export function MonthSwitcher({ month, onChange }: { month: string; onChange: (m
   const t = useTheme();
   return (
     <View style={styles.monthRow}>
-      <Pressable onPress={() => onChange(shiftMonth(month, -1))} hitSlop={14}>
+      <Pressable
+        onPress={() => {
+          tapHaptic();
+          onChange(shiftMonth(month, -1));
+        }}
+        hitSlop={14}
+      >
         <Ionicons name="chevron-back" size={18} color={t.sub} />
       </Pressable>
       <Text style={{ fontSize: 15, fontWeight: '600', color: t.text, minWidth: 100, textAlign: 'center' }}>
         {monthLabel(month)}
       </Text>
-      <Pressable onPress={() => onChange(shiftMonth(month, 1))} hitSlop={14}>
+      <Pressable
+        onPress={() => {
+          tapHaptic();
+          onChange(shiftMonth(month, 1));
+        }}
+        hitSlop={14}
+      >
         <Ionicons name="chevron-forward" size={18} color={t.sub} />
       </Pressable>
     </View>
@@ -422,7 +465,14 @@ export function Button({
   const fg = kind === 'primary' ? t.onPrimary : kind === 'danger' ? t.danger : t.text;
   return (
     <Pressable
-      onPress={disabled ? undefined : onPress}
+      onPress={
+        disabled
+          ? undefined
+          : () => {
+              tapHaptic();
+              onPress?.();
+            }
+      }
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
@@ -474,7 +524,14 @@ export function TxnRow({
 
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              tapHaptic();
+              onPress();
+            }
+          : undefined
+      }
       style={({ pressed }) => [styles.txnRow, pressed && { opacity: 0.55 }]}
     >
       <RoundIcon name={icon} color={color} />
@@ -515,7 +572,14 @@ export function RowItem({
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              tapHaptic();
+              onPress();
+            }
+          : undefined
+      }
       style={({ pressed }) => [styles.rowItem, pressed && { opacity: 0.55 }]}
     >
       {icon ? (

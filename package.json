@@ -1,6 +1,6 @@
 {
   "name": "yprx",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -15,6 +15,7 @@
     "expo": "~58.0.26",
     "expo-blur": "~58.0.6",
     "expo-document-picker": "~58.0.5",
+    "expo-haptics": "~58.0.8",
     "expo-sharing": "~58.0.23",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",

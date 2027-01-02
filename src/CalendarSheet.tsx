@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
+import { selectHaptic, tapHaptic } from './haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
@@ -105,17 +106,33 @@ export function CalendarSheet({
     >
       <View style={styles.root}>
         {/* 只负责点空白取消，不加暗色遮罩 */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => {
+            tapHaptic();
+            onClose();
+          }}
+        />
         <View style={[styles.sheet, { paddingBottom: insets.bottom + 14 }]}>
           <View style={styles.handle} />
 
           <View style={styles.monthRow}>
             <View style={styles.arrows}>
-              <Pressable onPress={() => setCursor(new Date(year - 1, month, 1))} hitSlop={8} style={styles.arrow}>
+              <Pressable
+                onPress={() => {
+                  tapHaptic();
+                  setCursor(new Date(year - 1, month, 1));
+                }}
+                hitSlop={8}
+                style={styles.arrow}
+              >
                 <Ionicons name="play-back" size={15} color={C.sub} />
               </Pressable>
               <Pressable
-                onPress={() => setCursor(new Date(year, month - 1, 1))}
+                onPress={() => {
+                  tapHaptic();
+                  setCursor(new Date(year, month - 1, 1));
+                }}
                 hitSlop={8}
                 style={styles.arrow}
               >
@@ -127,14 +144,22 @@ export function CalendarSheet({
             </Text>
             <View style={styles.arrows}>
               <Pressable
-                onPress={() => canGoNextMonth && setCursor(new Date(year, month + 1, 1))}
+                onPress={() => {
+                  if (!canGoNextMonth) return;
+                  tapHaptic();
+                  setCursor(new Date(year, month + 1, 1));
+                }}
                 hitSlop={8}
                 style={styles.arrow}
               >
                 <Ionicons name="chevron-forward" size={19} color={canGoNextMonth ? C.text : C.muted} />
               </Pressable>
               <Pressable
-                onPress={() => canGoNextYear && setCursor(new Date(year + 1, month, 1))}
+                onPress={() => {
+                  if (!canGoNextYear) return;
+                  tapHaptic();
+                  setCursor(new Date(year + 1, month, 1));
+                }}
                 hitSlop={8}
                 style={styles.arrow}
               >
@@ -162,7 +187,11 @@ export function CalendarSheet({
               return (
                 <Pressable
                   key={key}
-                  onPress={() => !disabled && pick(day)}
+                  onPress={() => {
+                    if (disabled) return;
+                    tapHaptic();
+                    pick(day);
+                  }}
                   disabled={disabled}
                   style={styles.dayCell}
                   accessibilityRole="button"
@@ -194,7 +223,13 @@ export function CalendarSheet({
           {showTime ? (
             <View style={styles.timeRow}>
               <Text style={styles.timeLabel}>时间</Text>
-              <Pressable onPress={() => setTimeOpen(true)} style={styles.timePill}>
+              <Pressable
+                onPress={() => {
+                  tapHaptic();
+                  setTimeOpen(true);
+                }}
+                style={styles.timePill}
+              >
                 <Text style={styles.timeText}>
                   {pad2(pending.getHours())}:{pad2(pending.getMinutes())}
                 </Text>
@@ -218,10 +253,22 @@ export function CalendarSheet({
           ) : null}
 
           <View style={styles.actions}>
-            <Pressable onPress={onClose} style={[styles.actionBtn, { backgroundColor: C.cancel }]}>
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                onClose();
+              }}
+              style={[styles.actionBtn, { backgroundColor: C.cancel }]}
+            >
               <Text style={styles.cancelText}>取消</Text>
             </Pressable>
-            <Pressable onPress={confirm} style={[styles.actionBtn, { backgroundColor: C.accent }]}>
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                confirm();
+              }}
+              style={[styles.actionBtn, { backgroundColor: C.accent }]}
+            >
               <Text style={styles.confirmText}>确定</Text>
             </Pressable>
           </View>
@@ -269,7 +316,13 @@ function TimePickerSheet({
       onRequestClose={onClose}
     >
       <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-        <Pressable style={{ flex: 1 }} onPress={onClose} />
+        <Pressable
+          style={{ flex: 1 }}
+          onPress={() => {
+            tapHaptic();
+            onClose();
+          }}
+        />
         <View style={[styles.timeSheet, { paddingBottom: insets.bottom + 14 }]}>
           <View style={styles.handle} />
           <Text style={styles.timeTitle}>选择时间</Text>
@@ -287,11 +340,20 @@ function TimePickerSheet({
             <Text style={styles.wheelLabel}>分</Text>
           </View>
           <View style={styles.actions}>
-            <Pressable onPress={onClose} style={[styles.actionBtn, { backgroundColor: C.cancel }]}>
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                onClose();
+              }}
+              style={[styles.actionBtn, { backgroundColor: C.cancel }]}
+            >
               <Text style={styles.cancelText}>取消</Text>
             </Pressable>
             <Pressable
-              onPress={() => onConfirm(hour, minute)}
+              onPress={() => {
+                tapHaptic();
+                onConfirm(hour, minute);
+              }}
               style={[styles.actionBtn, { backgroundColor: C.accent }]}
             >
               <Text style={styles.confirmText}>确定</Text>
@@ -314,6 +376,7 @@ function WheelColumn({
 }) {
   const settle = (offsetY: number) => {
     const index = Math.max(0, Math.min(values.length - 1, Math.round(offsetY / WHEEL_ROW_H)));
+    selectHaptic();
     onChange(values[index]);
   };
 

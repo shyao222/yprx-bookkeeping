@@ -6,6 +6,7 @@ import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Card, CircleButton, Divider, Header, RoundIcon, Screen, useTheme } from '../ui';
 import { DragHandle } from '../DragHandle';
+import { tapHaptic } from '../haptics';
 import { useStore } from '../store';
 import { Category } from '../types';
 import { COLOR_CHOICES, ICON_CHOICES } from '../seed';
@@ -21,6 +22,8 @@ type DragInfo = {
   id: string;
   ids: string[];
   rect: LayoutRect;
+  /** 拖动开始时的同级位置；其他项让出空隙后会移动，计算插入位置用这份快照 */
+  rects: Record<string, LayoutRect>;
 };
 
 export function CategoriesScreen({ onBack }: { onBack: () => void }) {
@@ -61,12 +64,12 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     setActiveDrag(null);
   };
 
-  const keyOfSibling = (info: DragInfo, id: string) =>
+  const keyOfSibling = (info: Pick<DragInfo, 'kind' | 'type' | 'parentId'>, id: string) =>
     info.kind === 'root'
       ? rootKey(info.type, id)
       : childKey(info.parentId ?? '', id);
 
-  const listKeyOf = (info: DragInfo) =>
+  const listKeyOf = (info: Pick<DragInfo, 'kind' | 'type' | 'parentId'>) =>
     info.kind === 'root' ? `r:${info.type}` : `c:${info.parentId ?? ''}`;
 
   /**
@@ -79,7 +82,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     const py = info.rect.y + (info.kind === 'root' ? 27 : info.rect.height / 2) + dy;
     if (info.kind === 'root') {
       for (let i = 0; i < others.length; i += 1) {
-        const rect = layouts.current[keyOfSibling(info, others[i])];
+        const rect = info.rects[others[i]];
         if (!rect) continue;
         if (py < rect.y + 27) return i;
       }
@@ -89,7 +92,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     let bestDist = Number.POSITIVE_INFINITY;
     let before = false;
     for (let i = 0; i < others.length; i += 1) {
-      const rect = layouts.current[keyOfSibling(info, others[i])];
+      const rect = info.rects[others[i]];
       if (!rect) continue;
       const cx = rect.x + rect.width / 2;
       const cy = rect.y + rect.height / 2;
@@ -103,14 +106,20 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     return best + (before ? 0 : 1);
   };
 
-  const beginDrag = (info: Omit<DragInfo, 'rect'>) => {
+  const beginDrag = (info: Omit<DragInfo, 'rect' | 'rects'>) => {
     if (!sorting) return;
     const rect = layouts.current[info.key];
     if (!rect) return;
-    const full = { ...info, rect };
+    const rects: Record<string, LayoutRect> = {};
+    for (const id of info.ids) {
+      const r = layouts.current[keyOfSibling(info, id)];
+      if (r) rects[id] = r;
+    }
+    const full = { ...info, rect, rects };
+    const from = info.ids.indexOf(info.id);
     dragRef.current = full;
     dragPan.setValue({ x: 0, y: 0 });
-    setDrop(null);
+    setDrop({ list: listKeyOf(info), index: from });
     setActiveDrag(full);
     setDrag(info.key);
   };
@@ -151,13 +160,25 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
       <Header
         title="分类管理"
         left={
-          <Pressable onPress={onBack} hitSlop={12}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              onBack();
+            }}
+            hitSlop={12}
+          >
             <Ionicons name="chevron-back" size={24} color={t.text} />
           </Pressable>
         }
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Pressable onPress={toggleSort} hitSlop={10}>
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                toggleSort();
+              }}
+              hitSlop={10}
+            >
               <Text style={{ fontSize: 15, fontWeight: '600', color: t.primary }}>
                 {sorting ? '完成' : '排序'}
               </Text>
@@ -181,19 +202,10 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
             .filter((c) => c.type === g.type && !c.parentId && !c.archived)
             .sort((a, b) => a.sort - b.sort);
           const rootList = `r:${g.type}`;
-          // 一级分类拖拽时，插入位置指示线的 y（两个一级分类之间）
-          let rootDropY: number | null = null;
-          if (activeDrag?.kind === 'root' && drop?.list === rootList) {
-            const others = activeDrag.ids.filter((id) => id !== activeDrag.id);
-            if (others.length) {
-              if (drop.index < others.length) {
-                rootDropY = layouts.current[rootKey(g.type, others[drop.index])]?.y ?? null;
-              } else {
-                const last = layouts.current[rootKey(g.type, others[others.length - 1])];
-                rootDropY = last ? last.y + last.height : null;
-              }
-            }
-          }
+          const rootDragActive = activeDrag?.kind === 'root' && drop?.list === rootList;
+          const rootOthers = rootDragActive
+            ? activeDrag.ids.filter((id) => id !== activeDrag.id)
+            : [];
           return (
             <View key={g.type} style={{ paddingHorizontal: 16, marginTop: 12 }}>
               <View style={{ marginBottom: 8, paddingHorizontal: 4 }}>
@@ -206,25 +218,15 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                   const open = !!expanded[root.id];
                   const rKey = rootKey(g.type, root.id);
                   const childList = `c:${root.id}`;
-                  // 二级分类拖拽时，插入位置（图标网格里的竖线）
-                  let childDrop: { left: number; top: number; height: number } | null = null;
-                  if (
+                  const childDragActive =
                     open &&
                     activeDrag?.kind === 'child' &&
                     activeDrag.parentId === root.id &&
-                    drop?.list === childList
-                  ) {
-                    const others = activeDrag.ids.filter((id) => id !== activeDrag.id);
-                    if (drop.index < others.length) {
-                      const r = layouts.current[childKey(root.id, others[drop.index])];
-                      if (r) childDrop = { left: r.x - 4, top: r.y + 4, height: r.height - 8 };
-                    } else if (others.length) {
-                      const r = layouts.current[
-                        childKey(root.id, others[others.length - 1])
-                      ];
-                      if (r) childDrop = { left: r.x + r.width - 1, top: r.y + 4, height: r.height - 8 };
-                    }
-                  }
+                    drop?.list === childList;
+                  const childOthers = childDragActive
+                    ? activeDrag.ids.filter((id) => id !== activeDrag.id)
+                    : [];
+                  const rootOtherIndex = rootDragActive ? rootOthers.indexOf(root.id) : -1;
                   const rootInfo = {
                     key: rKey,
                     kind: 'root' as const,
@@ -234,21 +236,28 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                   };
                   const dragging = drag === rKey;
                   return (
-                    <Animated.View
-                      key={root.id}
-                      onLayout={(e) => saveLayout(rKey, e)}
-                      style={
-                        dragging
-                          ? [
-                              styles.draggingRoot,
-                              {
-                                backgroundColor: t.card,
-                                transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
-                              },
-                            ]
-                          : undefined
-                      }
-                    >
+                    <React.Fragment key={root.id}>
+                      {rootDragActive && drop?.index === rootOtherIndex ? (
+                        <View style={{ height: activeDrag?.rect.height ?? 0 }} />
+                      ) : null}
+                      <Animated.View
+                        onLayout={(e) => saveLayout(rKey, e)}
+                        style={
+                          dragging
+                            ? [
+                                styles.draggingRoot,
+                                {
+                                  position: 'absolute',
+                                  left: 0,
+                                  right: 0,
+                                  top: activeDrag?.rect.y ?? 0,
+                                  backgroundColor: t.card,
+                                  transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
+                                },
+                              ]
+                            : undefined
+                        }
+                      >
                       <View
                         style={{
                           flexDirection: 'row',
@@ -258,6 +267,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                       >
                         <Pressable
                           onPress={() => {
+                            tapHaptic();
                             if (sorting) {
                               if (kids.length) {
                                 LayoutAnimation.configureNext(
@@ -303,6 +313,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                             {kids.length ? (
                               <Pressable
                                 onPress={() => {
+                                  tapHaptic();
                                   LayoutAnimation.configureNext(
                                     LayoutAnimation.Presets.easeInEaseOut,
                                   );
@@ -324,7 +335,10 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                         ) : kids.length ? (
                           <>
                             <Pressable
-                              onPress={() => setTarget({ category: root, parent: null, type: root.type })}
+                              onPress={() => {
+                                tapHaptic();
+                                setTarget({ category: root, parent: null, type: root.type });
+                              }}
                               hitSlop={8}
                               accessibilityRole="button"
                               accessibilityLabel="编辑一级分类"
@@ -334,6 +348,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                             </Pressable>
                             <Pressable
                               onPress={() => {
+                                tapHaptic();
                                 LayoutAnimation.configureNext(
                                   LayoutAnimation.Presets.easeInEaseOut,
                                 );
@@ -369,22 +384,41 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                               ids: kids.map((x) => x.id),
                             };
                             const draggingKid = drag === kKey;
+                            const childOtherIndex = childDragActive
+                              ? childOthers.indexOf(kid.id)
+                              : -1;
                             return (
-                              <Animated.View
-                                key={kid.id}
-                                onLayout={(e) => saveLayout(kKey, e)}
-                                style={[
-                                  styles.kidCell,
-                                  draggingKid && {
-                                    ...styles.draggingChild,
-                                    backgroundColor: t.card,
-                                    transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
-                                  },
-                                ]}
-                              >
+                              <React.Fragment key={kid.id}>
+                                {childDragActive && drop?.index === childOtherIndex ? (
+                                  <View
+                                    style={[
+                                      styles.kidCell,
+                                      { height: activeDrag?.rect.height ?? 0 },
+                                    ]}
+                                  />
+                                ) : null}
+                                <Animated.View
+                                  onLayout={(e) => saveLayout(kKey, e)}
+                                  style={[
+                                    styles.kidCell,
+                                    draggingKid && {
+                                      ...styles.draggingChild,
+                                      position: 'absolute',
+                                      left: activeDrag?.rect.x ?? 0,
+                                      top: activeDrag?.rect.y ?? 0,
+                                      width: activeDrag?.rect.width ?? 0,
+                                      backgroundColor: t.card,
+                                      transform: [
+                                        { translateX: dragPan.x },
+                                        { translateY: dragPan.y },
+                                      ],
+                                    },
+                                  ]}
+                                >
                                 <Pressable
                                   onPress={() => {
                                     if (sorting) return;
+                                    tapHaptic();
                                     setTarget({ category: kid, parent: root, type: kid.type });
                                   }}
                                   style={{ alignItems: 'center' }}
@@ -412,14 +446,24 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                                     onCancel={resetDrag}
                                   />
                                 ) : null}
-                              </Animated.View>
+                                </Animated.View>
+                              </React.Fragment>
                             );
                           })}
+                          {childDragActive && drop?.index === childOthers.length ? (
+                            <View
+                              style={[
+                                styles.kidCell,
+                                { height: activeDrag?.rect.height ?? 0 },
+                              ]}
+                            />
+                          ) : null}
                           {sorting ? null : (
                             <Pressable
-                              onPress={() =>
-                                setTarget({ category: null, parent: root, type: root.type })
-                              }
+                              onPress={() => {
+                                tapHaptic();
+                                setTarget({ category: null, parent: root, type: root.type });
+                              }}
                               style={styles.kidCell}
                             >
                               <View
@@ -439,44 +483,16 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                               <Text style={{ fontSize: 10.5, color: t.sub, marginTop: 4 }}>添加</Text>
                             </Pressable>
                           )}
-                          {childDrop ? (
-                            <View
-                              pointerEvents="none"
-                              style={{
-                                position: 'absolute',
-                                left: childDrop.left,
-                                top: childDrop.top,
-                                width: 3,
-                                height: Math.max(childDrop.height, 24),
-                                borderRadius: 2,
-                                backgroundColor: t.primary,
-                                zIndex: 20,
-                                elevation: 20,
-                              }}
-                            />
-                          ) : null}
                         </View>
                       ) : null}
 
                       {i < roots.length - 1 || open ? <Divider /> : null}
                     </Animated.View>
+                    </React.Fragment>
                   );
                 })}
-                {rootDropY !== null ? (
-                  <View
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: 12,
-                      right: 12,
-                      top: Math.max(0, rootDropY - 1.5),
-                      height: 3,
-                      borderRadius: 2,
-                      backgroundColor: t.primary,
-                      zIndex: 30,
-                      elevation: 30,
-                    }}
-                  />
+                {rootDragActive && drop?.index === rootOthers.length ? (
+                  <View style={{ height: activeDrag?.rect.height ?? 0 }} />
                 ) : null}
               </Card>
             </View>
@@ -578,12 +594,22 @@ function CategoryEditor({
               alignItems: 'center',
             }}
           >
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                onClose();
+              }}
+              hitSlop={10}
+            >
               <Text style={{ fontSize: 15, color: t.sub }}>取消</Text>
             </Pressable>
             <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>{title}</Text>
             <Pressable
-              onPress={() => name.trim() && onSave({ name: name.trim(), type, icon, color })}
+              onPress={() => {
+                if (!name.trim()) return;
+                tapHaptic();
+                onSave({ name: name.trim(), type, icon, color });
+              }}
               hitSlop={10}
               disabled={!name.trim()}
             >
@@ -619,7 +645,10 @@ function CategoryEditor({
                 {(['expense', 'income'] as const).map((v) => (
                   <Pressable
                     key={v}
-                    onPress={() => setType(v)}
+                    onPress={() => {
+                      tapHaptic();
+                      setType(v);
+                    }}
                     style={{
                       paddingHorizontal: 12,
                       paddingVertical: 6,
@@ -662,7 +691,10 @@ function CategoryEditor({
                   return (
                     <Pressable
                       key={i.name}
-                      onPress={() => setIcon(i.name)}
+                      onPress={() => {
+                        tapHaptic();
+                        setIcon(i.name);
+                      }}
                       style={{ width: '12.5%', alignItems: 'center', paddingVertical: 8 }}
                     >
                       <View
@@ -689,7 +721,13 @@ function CategoryEditor({
               <Text style={{ fontSize: 12, color: t.sub, marginBottom: 8 }}>颜色</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {COLOR_CHOICES.map((c) => (
-                  <Pressable key={c} onPress={() => setColor(c)}>
+                  <Pressable
+                    key={c}
+                    onPress={() => {
+                      tapHaptic();
+                      setColor(c);
+                    }}
+                  >
                     <View
                       style={{
                         width: 28,

@@ -8,6 +8,7 @@ import { AccountAvatar } from '../AccountIcon';
 import { CategoryGrid, IconCell } from '../CategoryGrid';
 import { Card, Empty, MonthSwitcher, RoundIcon, Screen, SettingsButton, TxnRow, useTheme } from '../ui';
 import { useStore } from '../store';
+import { tapHaptic } from '../haptics';
 import { Account, Category, Txn } from '../types';
 import { dayKeyOf, dayLabel, money, monthKeyOf, monthOf, sortTxns, subtreeIds } from '../utils';
 
@@ -114,7 +115,10 @@ export function LedgerScreen({
           <MonthSwitcher month={month} onChange={setMonth} />
         )}
         <Pressable
-          onPress={() => setAllTime((v) => !v)}
+          onPress={() => {
+            tapHaptic();
+            setAllTime((v) => !v);
+          }}
           accessibilityRole="button"
           accessibilityLabel={allTime ? '只看本月' : '查看全部时间'}
           style={({ pressed }) => ({
@@ -179,7 +183,13 @@ export function LedgerScreen({
             style={{ flex: 1, marginLeft: 8, fontSize: 14, color: t.text, padding: 0 }}
           />
           {query ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+            <Pressable
+              onPress={() => {
+                tapHaptic();
+                setQuery('');
+              }}
+              hitSlop={8}
+            >
               <Ionicons name="close-circle" size={16} color={t.sub} />
             </Pressable>
           ) : null}
@@ -202,7 +212,10 @@ export function LedgerScreen({
         ).map((o) => (
           <Pressable
             key={o.v}
-            onPress={() => setType(o.v)}
+            onPress={() => {
+              tapHaptic();
+              setType(o.v);
+            }}
             style={{
               paddingHorizontal: 13,
               paddingVertical: 6,
@@ -215,7 +228,10 @@ export function LedgerScreen({
         ))}
 
         <Pressable
-          onPress={() => setPicker('account')}
+          onPress={() => {
+            tapHaptic();
+            setPicker('account');
+          }}
           style={{
             paddingHorizontal: 13,
             paddingVertical: 6,
@@ -233,7 +249,10 @@ export function LedgerScreen({
         </Pressable>
 
         <Pressable
-          onPress={() => setPicker('category')}
+          onPress={() => {
+            tapHaptic();
+            setPicker('category');
+          }}
           style={{
             paddingHorizontal: 13,
             paddingVertical: 6,
@@ -253,6 +272,7 @@ export function LedgerScreen({
         {hasFilter ? (
           <Pressable
             onPress={() => {
+              tapHaptic();
               setType('all');
               setAccountId(undefined);
               setCategoryId(undefined);
@@ -416,7 +436,13 @@ function FilterSheet({
             <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>{title}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               {right}
-              <Pressable onPress={onClose} hitSlop={10}>
+              <Pressable
+                onPress={() => {
+                  tapHaptic();
+                  onClose();
+                }}
+                hitSlop={10}
+              >
                 <Ionicons name="close" size={22} color={t.sub} />
               </Pressable>
             </View>
@@ -504,7 +530,10 @@ function FilterRow({
   const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tapHaptic();
+        onPress();
+      }}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -588,7 +617,13 @@ function CategoryFilterModal({
         else onClose();
       }}
       right={
-        <Pressable onPress={() => choose(undefined)} hitSlop={8}>
+        <Pressable
+          onPress={() => {
+            tapHaptic();
+            choose(undefined);
+          }}
+          hitSlop={8}
+        >
           <Text style={{ fontSize: 14, color: t.primary }}>全部分类</Text>
         </Pressable>
       }
@@ -601,7 +636,10 @@ function CategoryFilterModal({
         {root ? (
           <>
             <Pressable
-              onPress={() => setRootId(undefined)}
+              onPress={() => {
+                tapHaptic();
+                setRootId(undefined);
+              }}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',

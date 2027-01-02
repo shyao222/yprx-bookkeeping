@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Keyboard, KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, Vibration, View } from 'react-native';
+  Alert, Keyboard, KeyboardAvoidingView, LayoutAnimation, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from './AccountIcon';
@@ -9,6 +9,7 @@ import { CalendarSheet } from './CalendarSheet';
 import { CategoryGrid, IconCell } from './CategoryGrid';
 import { CategoriesScreen } from './screens/Manage';
 import { PreferencesScreen } from './screens/Preferences';
+import { tapHaptic } from './haptics';
 import { radius, space } from './theme';
 import { useStore } from './store';
 import { Account, Category, Txn, TxnType } from './types';
@@ -95,7 +96,10 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     [data, expandedParent],
   );
 
-  /** 点一级分类：有二级分类就展开 / 收起（下方出现或收起二级网格）；没有二级就选中它自己 */
+  /**
+   * 点一级分类：直接选中的就是这个一级分类本身，同时展开 / 收起它下面的二级分类。
+   * 不需要先选二级，也不需要在二级网格里额外放一个「一级分类」格子。
+   */
   const pickParent = (p: Category) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     const kids = childrenOf(data, p.id);
@@ -105,18 +109,12 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
       return;
     }
     if (expandedParentId === p.id) {
-      // 再点一次同一个一级分类：收起二级分类，回到全部一级分类
+      // 再点一次同一个一级分类：收起二级分类；当前选中的分类保持不变
       setExpandedParentId(undefined);
       return;
     }
+    setCategoryId(p.id);
     setExpandedParentId(p.id);
-    // 换了一级分类时，只保留属于它自己 / 它二级分类的选中项
-    setCategoryId((prev) => {
-      if (!prev) return prev;
-      if (prev === p.id) return prev;
-      const current = data.categories.find((c) => c.id === prev);
-      return current?.parentId === p.id ? prev : undefined;
-    });
   };
 
   // 分类管理里把选中的分类删掉 / 归档后，回到一级图标重新选
@@ -191,6 +189,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
 
   const swapAccounts = () => {
     if (!accountId || !toAccountId || accountId === toAccountId) return;
+    tapHaptic();
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setAccountId(toAccountId);
     setToAccountId(accountId);
@@ -207,7 +206,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
 
   const submit = (keepOpen = false) => {
     if (!valid) return;
-    tapFeedback();
+    tapHaptic();
     const payload = {
       type,
       amount: cents,
@@ -254,17 +253,8 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
     }
     return expr;
   };
-  /** 和 iCost 一样，按键给一点轻微振动（触感反馈） */
-  const tapFeedback = () => {
-    try {
-      Vibration.vibrate(8);
-    } catch {
-      // 设备没有振动马达时忽略
-    }
-  };
-
   const pressKey = (key: string) => {
-    tapFeedback();
+    tapHaptic();
     Keyboard.dismiss();
     setNoteFocused(false);
     setAmount((prev) => {
@@ -296,14 +286,14 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
   };
 
   const backspace = () => {
-    tapFeedback();
+    tapHaptic();
     Keyboard.dismiss();
     setNoteFocused(false);
     setAmount((prev) => prev.slice(0, -1));
   };
 
   const clearAmount = () => {
-    tapFeedback();
+    tapHaptic();
     Keyboard.dismiss();
     setNoteFocused(false);
     setAmount('');
@@ -371,7 +361,10 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
         <View style={{ flex: 1, paddingTop: insets.top }}>
           <View style={styles.header}>
             <Pressable
-              onPress={onClose}
+              onPress={() => {
+                tapHaptic();
+                onClose();
+              }}
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="关闭记账"
@@ -391,6 +384,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
             />
             <Pressable
               onPress={() => {
+                tapHaptic();
                 Keyboard.dismiss();
                 setNoteFocused(false);
                 setPrefsOpen(true);
@@ -470,7 +464,12 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
                       <React.Fragment key={`parent-row-${rowIndex}`}>
                         <View style={styles.gridRow}>{row}</View>
                         {expandedParent && rowIndex === expandedRowIndex ? (
-                          <View style={[styles.childPanel, { borderTopColor: t.line }]}>
+                          <View
+                            style={[
+                              styles.childPanel,
+                              { borderTopColor: t.line, borderBottomColor: t.line },
+                            ]}
+                          >
                             <View style={styles.childHead}>
                               <RoundIcon
                                 name={expandedParent.icon as any}
@@ -500,20 +499,6 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
                                 setNoteFocused(false);
                                 setCategoryId(c.id);
                               }}
-                              leading={
-                                // 不想用二级分类时，直接选这个一级分类本身
-                                <IconCell
-                                  icon={expandedParent.icon as any}
-                                  color={expandedParent.color}
-                                  label="一级分类"
-                                  active={categoryId === expandedParent.id}
-                                  onPress={() => {
-                                    Keyboard.dismiss();
-                                    setNoteFocused(false);
-                                    setCategoryId(expandedParent.id);
-                                  }}
-                                />
-                              }
                               trailing={settingsCell()}
                             />
                           </View>
@@ -562,6 +547,7 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
               <View style={styles.amountMeta}>
                 <Pressable
                   onPress={() => {
+                    tapHaptic();
                     Keyboard.dismiss();
                     setNoteFocused(false);
                     setCalendarOpen(true);
@@ -789,6 +775,7 @@ function AccountPicker({
     <>
       <Pressable
         onPress={() => {
+          tapHaptic();
           Keyboard.dismiss();
           setOpen(true);
         }}
@@ -839,7 +826,13 @@ function AccountPicker({
           >
             <View style={styles.pickerHead}>
               <Text style={{ fontSize: 16, fontWeight: '600', color: t.text }}>选择账户</Text>
-              <Pressable onPress={() => setOpen(false)} hitSlop={10}>
+              <Pressable
+                onPress={() => {
+                  tapHaptic();
+                  setOpen(false);
+                }}
+                hitSlop={10}
+              >
                 <Ionicons name="close" size={22} color={t.sub} />
               </Pressable>
             </View>
@@ -850,6 +843,7 @@ function AccountPicker({
                   <Pressable
                     key={a.id}
                     onPress={() => {
+                      tapHaptic();
                       onChange(a.id);
                       setOpen(false);
                     }}
@@ -926,8 +920,11 @@ const styles = StyleSheet.create({
   },
   childPanel: {
     borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     marginTop: 2,
+    marginBottom: 2,
     paddingTop: 2,
+    paddingBottom: 2,
   },
   childHead: {
     flexDirection: 'row',

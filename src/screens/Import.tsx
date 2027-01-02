@@ -19,6 +19,7 @@ import {
   parseCSV,
 } from '../import/csv';
 import { useStore } from '../store';
+import { tapHaptic } from '../haptics';
 import { planEntities } from '../import/entities';
 import { ImportBatch } from '../types';
 import { Button, Card, Divider, Header, Screen, SheetRow, useTheme } from '../ui';
@@ -218,7 +219,13 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
       <Header
         title="导入账单"
         left={
-          <Pressable onPress={onBack} hitSlop={12}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              onBack();
+            }}
+            hitSlop={12}
+          >
             <Ionicons name="chevron-back" size={24} color={t.text} />
           </Pressable>
         }
@@ -290,7 +297,13 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                               : ''}
                           </Text>
                         </View>
-                        <Pressable onPress={() => confirmUndo(b)} hitSlop={10}>
+                        <Pressable
+                          onPress={() => {
+                            tapHaptic();
+                            confirmUndo(b);
+                          }}
+                          hitSlop={10}
+                        >
                           <Text style={{ fontSize: 13, color: t.danger }}>撤销</Text>
                         </Pressable>
                       </View>
@@ -346,7 +359,10 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                     <View key={f.key}>
                       {i > 0 ? <Divider /> : null}
                       <Pressable
-                        onPress={() => setPickField(f.key)}
+                        onPress={() => {
+                          tapHaptic();
+                          setPickField(f.key);
+                        }}
                         style={({ pressed }) => ({
                           flexDirection: 'row',
                           alignItems: 'center',
@@ -381,7 +397,10 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
               </Text>
               <Card style={{ padding: 0, overflow: 'hidden' }}>
                 <Pressable
-                  onPress={() => setAccountOpen(true)}
+                  onPress={() => {
+                    tapHaptic();
+                    setAccountOpen(true);
+                  }}
                   style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 46 }}
                 >
                   <Text style={{ flex: 1, fontSize: 14, color: t.text }}>
@@ -394,7 +413,10 @@ export function ImportScreen({ onBack }: { onBack: () => void }) {
                 </Pressable>
                 <Divider />
                 <Pressable
-                  onPress={() => setCategoryOpen(true)}
+                  onPress={() => {
+                    tapHaptic();
+                    setCategoryOpen(true);
+                  }}
                   style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 46 }}
                 >
                   <Text style={{ flex: 1, fontSize: 14, color: t.text }}>

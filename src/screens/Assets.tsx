@@ -8,11 +8,20 @@ import { AccountAvatar } from '../AccountIcon';
 import { AccountEditor } from '../AccountEditor';
 import { Card, CircleButton, Divider, Header, Screen, SettingsButton, useTheme } from '../ui';
 import { useStore } from '../store';
+import { tapHaptic } from '../haptics';
 import { Account } from '../types';
 import { accountSubtitle, balances, money } from '../utils';
 
 type LayoutRect = { x: number; y: number; width: number; height: number };
-type DragInfo = { id: string; ids: string[]; rect: LayoutRect; startY: number; index: number };
+type DragInfo = {
+  id: string;
+  ids: string[];
+  rect: LayoutRect;
+  /** 拖动开始时的其余行位置；拖动中让出空隙后其他行会移动，所以计算插入位置必须用这份快照 */
+  rects: Record<string, LayoutRect>;
+  startY: number;
+  index: number;
+};
 
 export function AssetsScreen({
   onOpenSettings,
@@ -28,6 +37,8 @@ export function AssetsScreen({
   /** 长按账户行直接进入拖拽，松手即完成排序，不需要再点「完成」确认 */
   const [drag, setDrag] = useState<string | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  /** 被拖行开始拖动时的位置 / 高度，用来定位悬浮行和占位空隙 */
+  const [dragRect, setDragRect] = useState<LayoutRect | null>(null);
   const dragRef = useRef<DragInfo | null>(null);
   const touchStartY = useRef(0);
   const lastDy = useRef(0);
@@ -62,6 +73,7 @@ export function AssetsScreen({
     dragPan.setValue({ x: 0, y: 0 });
     setDrag(null);
     setDropIndex(null);
+    setDragRect(null);
   };
 
   /** 把手指位置换算成「其他账户之间」的插入位置（0 ~ others.length） */
@@ -69,7 +81,7 @@ export function AssetsScreen({
     const others = info.ids.filter((id) => id !== info.id);
     const py = info.rect.y + info.rect.height / 2 + dy;
     for (let i = 0; i < others.length; i += 1) {
-      const rect = layouts.current[others[i]];
+      const rect = info.rects[others[i]];
       if (!rect) continue;
       if (py < rect.y + rect.height / 2) return i;
     }
@@ -81,22 +93,31 @@ export function AssetsScreen({
     const rect = layouts.current[id];
     if (!rect) return;
     const ids = active.map((a) => a.id);
+    const rects: Record<string, LayoutRect> = {};
+    for (const a of active) {
+      const r = layouts.current[a.id];
+      if (r) rects[a.id] = r;
+    }
+    const index = ids.indexOf(id);
     dragRef.current = {
       id,
       ids,
       rect,
+      rects,
       startY: touchStartY.current,
-      index: ids.indexOf(id),
+      index,
     };
     lastDy.current = 0;
     dragPan.setValue({ x: 0, y: 0 });
-    setDropIndex(null);
+    setDragRect(rect);
+    setDropIndex(index);
     setDrag(id);
+    tapHaptic();
     // 松手后的 onPress 不再进入账户详情
     suppressPress.current = true;
   };
 
-  /** 手指移动：整行跟着走，同时更新插入位置指示线 */
+  /** 手指移动：整行跟着走，同时让其他行让出插入空隙 */
   const moveTouch = (pageY: number) => {
     const info = dragRef.current;
     if (!info) return;
@@ -116,20 +137,11 @@ export function AssetsScreen({
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       moveAccountTo(info.id, idx);
     }
+    tapHaptic();
     resetDrag();
   };
 
-  // 拖拽时计算插入位置指示线的 y（其他账户之间）
   const dragOthers = drag ? active.filter((a) => a.id !== drag) : [];
-  let dropLineY: number | null = null;
-  if (drag && dropIndex !== null && dragOthers.length) {
-    if (dropIndex < dragOthers.length) {
-      dropLineY = layouts.current[dragOthers[dropIndex].id]?.y ?? null;
-    } else {
-      const last = layouts.current[dragOthers[dragOthers.length - 1].id];
-      dropLineY = last ? last.y + last.height : null;
-    }
-  }
 
   return (
     <Screen>
@@ -184,9 +196,8 @@ export function AssetsScreen({
           <Card style={{ padding: 0 }}>
             {active.map((a, i) => {
               const dragging = drag === a.id;
-              return (
+              const row = (
                 <Animated.View
-                  key={a.id}
                   onLayout={(e) => saveLayout(a.id, e)}
                   onTouchStart={(e) => {
                     touchStartY.current = e.nativeEvent.pageY;
@@ -206,6 +217,10 @@ export function AssetsScreen({
                       ? [
                           styles.draggingRow,
                           {
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            top: dragRect?.y ?? 0,
                             backgroundColor: t.card,
                             transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
                           },
@@ -221,6 +236,7 @@ export function AssetsScreen({
                         suppressPress.current = false;
                         return;
                       }
+                      tapHaptic();
                       onOpenAccount(a.id);
                     }}
                     onLongPress={() => beginDrag(a.id)}
@@ -228,27 +244,26 @@ export function AssetsScreen({
                   {i < active.length - 1 ? <Divider /> : null}
                 </Animated.View>
               );
+
+              if (dragging) return <React.Fragment key={a.id}>{row}</React.Fragment>;
+
+              const otherIndex = drag ? dragOthers.findIndex((x) => x.id === a.id) : -1;
+              return (
+                <React.Fragment key={a.id}>
+                  {drag && dropIndex === otherIndex ? (
+                    <View style={{ height: dragRect?.height ?? 0 }} />
+                  ) : null}
+                  {row}
+                </React.Fragment>
+              );
             })}
             {active.length === 0 ? (
               <Text style={{ textAlign: 'center', color: t.sub, paddingVertical: 24, fontSize: 13 }}>
                 还没有账户，点右上角 + 添加
               </Text>
             ) : null}
-            {dropLineY !== null ? (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  left: 12,
-                  right: 12,
-                  top: Math.max(0, dropLineY - 1.5),
-                  height: 3,
-                  borderRadius: 2,
-                  backgroundColor: t.primary,
-                  zIndex: 30,
-                  elevation: 30,
-                }}
-              />
+            {drag && dropIndex === dragOthers.length ? (
+              <View style={{ height: dragRect?.height ?? 0 }} />
             ) : null}
           </Card>
         </View>
@@ -264,11 +279,17 @@ export function AssetsScreen({
                       <AccountRow
                         account={a}
                         balance={bal[a.id] ?? 0}
-                        onPress={() => onOpenAccount(a.id)}
+                        onPress={() => {
+                          tapHaptic();
+                          onOpenAccount(a.id);
+                        }}
                       />
                     </View>
                     <Pressable
-                      onPress={() => updateAccount(a.id, { hidden: false })}
+                      onPress={() => {
+                        tapHaptic();
+                        updateAccount(a.id, { hidden: false });
+                      }}
                       hitSlop={10}
                       style={{ paddingHorizontal: 16, paddingVertical: 10 }}
                     >
@@ -293,11 +314,17 @@ export function AssetsScreen({
                       <AccountRow
                         account={a}
                         balance={bal[a.id] ?? 0}
-                        onPress={() => onOpenAccount(a.id)}
+                        onPress={() => {
+                          tapHaptic();
+                          onOpenAccount(a.id);
+                        }}
                       />
                     </View>
                     <Pressable
-                      onPress={() => updateAccount(a.id, { archived: false, hidden: false })}
+                      onPress={() => {
+                        tapHaptic();
+                        updateAccount(a.id, { archived: false, hidden: false });
+                      }}
                       hitSlop={10}
                       style={{ paddingHorizontal: 16, paddingVertical: 10 }}
                     >

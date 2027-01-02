@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useRef } from 'react';
 import { PanResponder, PanResponderGestureState, View } from 'react-native';
+import { tapHaptic } from './haptics';
 import { useTheme } from './ui';
 
 /**
@@ -32,9 +33,15 @@ export function DragHandle({
       onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponderCapture: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => latest.current.onStart(),
+      onPanResponderGrant: () => {
+        tapHaptic();
+        latest.current.onStart();
+      },
       onPanResponderMove: (_e, gs) => latest.current.onMove(gs),
-      onPanResponderRelease: (_e, gs) => latest.current.onEnd(gs),
+      onPanResponderRelease: (_e, gs) => {
+        tapHaptic();
+        latest.current.onEnd(gs);
+      },
       onPanResponderTerminate: () => latest.current.onCancel(),
     }),
   ).current;
