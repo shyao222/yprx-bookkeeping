@@ -35,9 +35,9 @@ export function AssetsScreen({
   const { data, addAccount, updateAccount, moveAccountTo } = useStore();
   const [creating, setCreating] = useState(false);
   /** 长按账户行直接进入拖拽，松手即完成排序，不需要再点「完成」确认 */
-  const [drag, setDrag] = useState<string | null>(null);
   /** 拖动中的布局快照：把所有行改成绝对定位，用位移做平滑让位，避免整行瞬间跳到新位置 */
   const [dragLayout, setDragLayout] = useState<{
+    id: string;
     rects: Record<string, LayoutRect>;
     totalHeight: number;
   } | null>(null);
@@ -51,7 +51,6 @@ export function AssetsScreen({
   /** 长按 / 拖动之后松手不应触发进入账户详情 */
   const suppressPress = useRef(false);
   const layouts = useRef<Record<string, LayoutRect>>({});
-  const dragPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
 
   const bal = useMemo(() => balances(data), [data]);
   const active = data.accounts
@@ -81,14 +80,16 @@ export function AssetsScreen({
   const resetDrag = () => {
     const info = dragRef.current;
     if (info) {
-      // Animated 的 transform 在改成普通布局后可能还留着最后一帧，先把数值归零
-      for (const id of info.ids) shifts.current[id]?.setValue(0);
+      // Animated 的 transform 在改成普通布局后可能还留着最后一帧，先把动画停掉再归零
+      for (const id of info.ids) {
+        const v = shifts.current[id];
+        v?.stopAnimation();
+        v?.setValue(0);
+      }
     }
     dragRef.current = null;
     lastDy.current = 0;
-    dragPan.setValue({ x: 0, y: 0 });
     dropIndexRef.current = null;
-    setDrag(null);
     setDragLayout(null);
   };
 
@@ -144,14 +145,17 @@ export function AssetsScreen({
       index,
     };
     lastDy.current = 0;
-    dragPan.setValue({ x: 0, y: 0 });
-    for (const each of ids) shiftOf(each).setValue(0);
+    for (const each of ids) {
+      const v = shiftOf(each);
+      v.stopAnimation();
+      v.setValue(0);
+    }
     dropIndexRef.current = index;
     setDragLayout({
+      id,
       rects,
       totalHeight: Object.values(rects).reduce((m, r) => Math.max(m, r.y + r.height), 0),
     });
-    setDrag(id);
     tapHaptic();
     // 松手后的 onPress 不再进入账户详情
     suppressPress.current = true;
@@ -163,7 +167,9 @@ export function AssetsScreen({
     if (!info) return;
     const dy = pageY - info.startY;
     lastDy.current = dy;
-    dragPan.setValue({ x: 0, y: dy });
+    // 被拖行也用同一个 Animated.Value 跟随手指，避免在「让位位移」和「拖拽位移」
+    // 两个值之间切换时偶尔出现被拖行卡住不动
+    shiftOf(info.id).setValue(dy);
     const idx = insertIndexFor(info, dy);
     if (dropIndexRef.current === idx) return;
     dropIndexRef.current = idx;
@@ -201,7 +207,7 @@ export function AssetsScreen({
       />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        scrollEnabled={!drag}
+        scrollEnabled={!dragLayout}
         contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
       >
         <View style={{ paddingHorizontal: 16, marginTop: 4 }}>
@@ -235,7 +241,7 @@ export function AssetsScreen({
           </View>
           <Card style={dragLayout ? { padding: 0, height: dragLayout.totalHeight } : { padding: 0 }}>
             {active.map((a, i) => {
-              const dragging = drag === a.id;
+              const dragging = dragLayout?.id === a.id;
               const rowRect = dragLayout?.rects[a.id];
               return (
                 <Animated.View
@@ -264,9 +270,7 @@ export function AssetsScreen({
                             right: 0,
                             top: rowRect.y,
                             backgroundColor: t.card,
-                            transform: dragging
-                              ? [{ translateX: dragPan.x }, { translateY: dragPan.y }]
-                              : [{ translateY: shiftOf(a.id) }],
+                            transform: [{ translateY: shiftOf(a.id) }],
                           },
                         ]
                       : undefined

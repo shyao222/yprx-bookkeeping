@@ -39,7 +39,6 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const layouts = useRef<Record<string, LayoutRect>>({});
   /** 二级网格原始高度：拖动时隐藏「添加」格子后仍保持根分类高度不变 */
   const kidGridHeights = useRef<Record<string, number>>({});
-  const dragPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   /** 一级分类让位位移 */
   const rootShifts = useRef<Record<string, Animated.Value>>({});
   /** 二级分类让位位移（网格可能需要同时移动 x 和 y） */
@@ -66,17 +65,20 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const resetDrag = () => {
     const info = dragRef.current;
     if (info) {
-      // Animated 的 transform 在改成普通布局后可能还留着最后一帧，先把数值归零
+      // Animated 的 transform 在改成普通布局后可能还留着最后一帧，先把动画停掉再归零
       for (const id of info.ids) {
         if (info.kind === 'root') {
-          rootShifts.current[rootKey(info.type, id)]?.setValue(0);
+          const v = rootShifts.current[rootKey(info.type, id)];
+          v?.stopAnimation();
+          v?.setValue(0);
         } else {
-          kidShifts.current[childKey(info.parentId ?? '', id)]?.setValue({ x: 0, y: 0 });
+          const v = kidShifts.current[childKey(info.parentId ?? '', id)];
+          v?.stopAnimation();
+          v?.setValue({ x: 0, y: 0 });
         }
       }
     }
     dragRef.current = null;
-    dragPan.setValue({ x: 0, y: 0 });
     dropRef.current = null;
     lastDx.current = 0;
     lastDy.current = 0;
@@ -193,12 +195,17 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     dragRef.current = full;
     lastDx.current = 0;
     lastDy.current = 0;
-    dragPan.setValue({ x: 0, y: 0 });
     if (info.kind === 'root') {
-      for (const id of info.ids) rootShiftOf(keyOfSibling(info, id)).setValue(0);
+      for (const id of info.ids) {
+        const v = rootShiftOf(keyOfSibling(info, id));
+        v.stopAnimation();
+        v.setValue(0);
+      }
     } else {
       for (const id of info.ids) {
-        kidShiftOf(keyOfSibling(info, id)).setValue({ x: 0, y: 0 });
+        const v = kidShiftOf(keyOfSibling(info, id));
+        v.stopAnimation();
+        v.setValue({ x: 0, y: 0 });
       }
     }
     dropRef.current = { list: listKeyOf(info), index: from };
@@ -212,7 +219,9 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
     if (!info) return;
     lastDx.current = dx;
     lastDy.current = dy;
-    dragPan.setValue({ x: dx, y: dy });
+    // 被拖项和其他项共用同一套位移值，避免切换 Animated 节点时偶尔卡住
+    if (info.kind === 'root') rootShiftOf(info.key).setValue(dy);
+    else kidShiftOf(info.key).setValue({ x: dx, y: dy });
     const list = listKeyOf(info);
     const index = dropIndexFor(info, dx, dy);
     if (dropRef.current && dropRef.current.list === list && dropRef.current.index === index) {
@@ -355,12 +364,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                                 right: 0,
                                 top: rootRect.y,
                                 backgroundColor: t.card,
-                                transform: dragging
-                                  ? [
-                                      { translateX: dragPan.x },
-                                      { translateY: dragPan.y },
-                                    ]
-                                  : [{ translateY: rootShiftOf(rKey) }],
+                                transform: [{ translateY: rootShiftOf(rKey) }],
                               },
                             ]
                           : undefined
@@ -490,15 +494,7 @@ export function CategoriesScreen({ onBack }: { onBack: () => void }) {
                                       width: kidRect.width,
                                       backgroundColor: t.card,
                                       ...(draggingKid ? styles.draggingChild : { zIndex: 1 }),
-                                      transform: draggingKid
-                                        ? [
-                                            { translateX: dragPan.x },
-                                            { translateY: dragPan.y },
-                                          ]
-                                        : [
-                                            { translateX: shift.x },
-                                            { translateY: shift.y },
-                                          ],
+                                      transform: [{ translateX: shift.x }, { translateY: shift.y }],
                                     },
                                 ]}
                               >

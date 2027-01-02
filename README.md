@@ -47,7 +47,7 @@ npx expo start
 
 手机与电脑同一 Wi-Fi，用 Expo Go 扫码即可。改代码会热更新。
 
-> 只有改 JS / TS / 样式时，用 Expo Go 热更新就行，不需要每次重新构建 APK。只有新增或升级带原生代码的依赖（例如这次新增 `expo-haptics`）、改原生配置 / 图标 / 包名，或者要发布正式版时，才需要重新构建。日常开发推荐：Expo Go + Metro；正式包交给 GitHub Actions（push `v*` tag 会自动构建并挂到 Release）。
+> 只有改 JS / TS / 样式时，用 Expo Go 热更新就行，不需要每次重新构建 APK。需要装到手机时，优先在本机用 Gradle / Android Studio 构建 APK；只有新增或升级带原生代码的依赖（例如 `expo-haptics`）、改原生配置 / 图标 / 包名，或者要发布正式版时，才需要重新构建。GitHub Actions 仍会在 push `main` / `v*` tag 时自动构建并挂到 Release，作为备份和分享渠道。
 
 ## 自己构建 APK
 

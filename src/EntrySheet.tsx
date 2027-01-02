@@ -522,22 +522,25 @@ export function EntrySheet({ visible, txn, onClose, onDeleted }: Props) {
 
             <View style={[styles.amountCard, { backgroundColor: t.card }]}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-                {/* ￥ 和数字放在同一个 Text 里，基线由系统自然对齐 */}
-                <Text
-                  style={{
-                    flexShrink: 1,
-                    fontSize: 38,
-                    fontWeight: '700',
-                    color: accent,
-                    letterSpacing: -0.5,
-                  }}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.4}
-                >
-                  <Text style={{ fontSize: 22 }}>¥</Text>
-                  {shownAmount}
-                </Text>
+                {/* ￥ 和数字用同一行并垂直居中，避免小号￥只贴着数字底部 */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
+                  <Text style={{ fontSize: 22, fontWeight: '700', color: accent }}>¥</Text>
+                  <Text
+                    style={{
+                      flexShrink: 1,
+                      fontSize: 38,
+                      fontWeight: '700',
+                      color: accent,
+                      letterSpacing: -0.5,
+                      marginLeft: 2,
+                    }}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.4}
+                  >
+                    {shownAmount}
+                  </Text>
+                </View>
                 {showPreview ? (
                   <Text style={{ fontSize: 14, color: t.sub, marginBottom: 6 }}>
                     = {money(cents)}
