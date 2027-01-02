@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Animated, LayoutAnimation, LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
+  Animated, Easing, LayoutChangeEvent, Pressable, ScrollView, View } from 'react-native';
 import { Text } from '../Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountAvatar } from '../AccountIcon';
@@ -36,12 +36,16 @@ export function AssetsScreen({
   const [creating, setCreating] = useState(false);
   /** 长按账户行直接进入拖拽，松手即完成排序，不需要再点「完成」确认 */
   const [drag, setDrag] = useState<string | null>(null);
-  const [dropIndex, setDropIndex] = useState<number | null>(null);
-  /** 被拖行开始拖动时的位置 / 高度，用来定位悬浮行和占位空隙 */
-  const [dragRect, setDragRect] = useState<LayoutRect | null>(null);
+  /** 拖动中的布局快照：把所有行改成绝对定位，用位移做平滑让位，避免整行瞬间跳到新位置 */
+  const [dragLayout, setDragLayout] = useState<{
+    rects: Record<string, LayoutRect>;
+    totalHeight: number;
+  } | null>(null);
   const dragRef = useRef<DragInfo | null>(null);
-  /** 当前空隙位置；变化时才触发一次布局动画，避免每次 touchMove 都重启动画 */
+  /** 当前空隙位置；变化时触发行位移画 */
   const dropIndexRef = useRef<number | null>(null);
+  /** 每行让位时的纵向位移，Animated 驱动，不再依赖 Fabric 上不生效的 LayoutAnimation */
+  const shifts = useRef<Record<string, Animated.Value>>({});
   const touchStartY = useRef(0);
   const lastDy = useRef(0);
   /** 长按 / 拖动之后松手不应触发进入账户详情 */
@@ -69,14 +73,23 @@ export function AssetsScreen({
     layouts.current[id] = { x, y, width, height };
   };
 
+  const shiftOf = (id: string) => {
+    if (!shifts.current[id]) shifts.current[id] = new Animated.Value(0);
+    return shifts.current[id];
+  };
+
   const resetDrag = () => {
+    const info = dragRef.current;
+    if (info) {
+      // Animated 的 transform 在改成普通布局后可能还留着最后一帧，先把数值归零
+      for (const id of info.ids) shifts.current[id]?.setValue(0);
+    }
     dragRef.current = null;
     lastDy.current = 0;
     dragPan.setValue({ x: 0, y: 0 });
     dropIndexRef.current = null;
     setDrag(null);
-    setDropIndex(null);
-    setDragRect(null);
+    setDragLayout(null);
   };
 
   /** 把手指位置换算成「其他账户之间」的插入位置（0 ~ others.length） */
@@ -89,6 +102,26 @@ export function AssetsScreen({
       if (py < rect.y + rect.height / 2) return i;
     }
     return others.length;
+  };
+
+  /** 按最终顺序计算每一行应处的 y，再驱动其他行的纵向位移动画 */
+  const animateShifts = (info: DragInfo, k: number) => {
+    const finalOrder = info.ids.filter((id) => id !== info.id);
+    finalOrder.splice(k, 0, info.id);
+    let y = 0;
+    for (const id of finalOrder) {
+      const r = id === info.id ? info.rect : info.rects[id];
+      if (!r) continue;
+      if (id !== info.id) {
+        Animated.timing(shiftOf(id), {
+          toValue: y - r.y,
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start();
+      }
+      y += r.height;
+    }
   };
 
   const beginDrag = (id: string) => {
@@ -112,9 +145,12 @@ export function AssetsScreen({
     };
     lastDy.current = 0;
     dragPan.setValue({ x: 0, y: 0 });
+    for (const each of ids) shiftOf(each).setValue(0);
     dropIndexRef.current = index;
-    setDragRect(rect);
-    setDropIndex(index);
+    setDragLayout({
+      rects,
+      totalHeight: Object.values(rects).reduce((m, r) => Math.max(m, r.y + r.height), 0),
+    });
     setDrag(id);
     tapHaptic();
     // 松手后的 onPress 不再进入账户详情
@@ -132,8 +168,7 @@ export function AssetsScreen({
     if (dropIndexRef.current === idx) return;
     dropIndexRef.current = idx;
     // 其他行让出 / 收回空隙时平滑地上下移动
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setDropIndex(idx);
+    animateShifts(info, idx);
   };
 
   /** 松手即排序完成，不需要再点确认 */
@@ -142,14 +177,11 @@ export function AssetsScreen({
     if (!info) return;
     const idx = insertIndexFor(info, lastDy.current);
     if (idx !== info.index) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       moveAccountTo(info.id, idx);
     }
     tapHaptic();
     resetDrag();
   };
-
-  const dragOthers = drag ? active.filter((a) => a.id !== drag) : [];
 
   return (
     <Screen>
@@ -201,11 +233,13 @@ export function AssetsScreen({
           >
             <Text style={{ fontSize: 12, color: t.sub }}>账户</Text>
           </View>
-          <Card style={{ padding: 0 }}>
+          <Card style={dragLayout ? { padding: 0, height: dragLayout.totalHeight } : { padding: 0 }}>
             {active.map((a, i) => {
               const dragging = drag === a.id;
-              const row = (
+              const rowRect = dragLayout?.rects[a.id];
+              return (
                 <Animated.View
+                  key={a.id}
                   onLayout={(e) => saveLayout(a.id, e)}
                   onTouchStart={(e) => {
                     touchStartY.current = e.nativeEvent.pageY;
@@ -221,16 +255,18 @@ export function AssetsScreen({
                     if (dragRef.current) resetDrag();
                   }}
                   style={
-                    dragging
+                    dragLayout && rowRect
                       ? [
-                          styles.draggingRow,
+                          dragging ? styles.draggingRow : { zIndex: 1 },
                           {
                             position: 'absolute',
                             left: 0,
                             right: 0,
-                            top: dragRect?.y ?? 0,
+                            top: rowRect.y,
                             backgroundColor: t.card,
-                            transform: [{ translateX: dragPan.x }, { translateY: dragPan.y }],
+                            transform: dragging
+                              ? [{ translateX: dragPan.x }, { translateY: dragPan.y }]
+                              : [{ translateY: shiftOf(a.id) }],
                           },
                         ]
                       : undefined
@@ -252,26 +288,11 @@ export function AssetsScreen({
                   {i < active.length - 1 ? <Divider /> : null}
                 </Animated.View>
               );
-
-              if (dragging) return <React.Fragment key={a.id}>{row}</React.Fragment>;
-
-              const otherIndex = drag ? dragOthers.findIndex((x) => x.id === a.id) : -1;
-              return (
-                <React.Fragment key={a.id}>
-                  {drag && dropIndex === otherIndex ? (
-                    <View style={{ height: dragRect?.height ?? 0 }} />
-                  ) : null}
-                  {row}
-                </React.Fragment>
-              );
             })}
             {active.length === 0 ? (
               <Text style={{ textAlign: 'center', color: t.sub, paddingVertical: 24, fontSize: 13 }}>
                 还没有账户，点右上角 + 添加
               </Text>
-            ) : null}
-            {drag && dropIndex === dragOthers.length ? (
-              <View style={{ height: dragRect?.height ?? 0 }} />
             ) : null}
           </Card>
         </View>
