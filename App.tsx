@@ -320,11 +320,6 @@ function TabBar({
           borderWidth: 1,
           borderColor: t.glassBorder,
           backgroundColor: t.glass,
-          shadowColor: '#000',
-          shadowOpacity: 0.12,
-          shadowRadius: 20,
-          shadowOffset: { width: 0, height: 8 },
-          elevation: 10,
         }}
       >
         {TABS.map((item) => {
@@ -385,11 +380,6 @@ function TabBar({
             borderWidth: 1,
             borderColor: t.glassBorder,
             backgroundColor: t.glass,
-            shadowColor: '#000',
-            shadowOpacity: 0.12,
-            shadowRadius: 20,
-            shadowOffset: { width: 0, height: 8 },
-            elevation: 10,
           }}
         >
           <Ionicons name="add" size={30} color={t.text} />

@@ -109,7 +109,7 @@ IP 变了就改 `scripts/shot.ps1` 里的 `-Device` 参数。
 - 新增页面用 `Screen` + `Header`，不要自己处理安全区。
 - 列表项点击用 `TxnRow`，不要重复写样式。
 - 底部导航是三段胶囊 + 右侧圆形新增（`App.tsx` 的 `TabBar`），不再有「我的」Tab；设置入口是各页右上角的 `SettingsButton`。
-- 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。`BlurTargetView` 必须铺不透明的 `t.bg` 背景，否则 Tab 切换淡入淡出时模糊会采到透明像素，底部磨砂栏会闪出浅黑色边框；Tab 切换只用 `PageTransition` 的 fade，不要再叠加 `LayoutAnimation`。
+- 底部导航是磨砂玻璃：内容包在 `BlurTargetView` 里，`BlurView` 通过 `blurTarget` 引用它；`tint` 用主题的 `isDark` 选。`BlurTargetView` 必须铺不透明的 `t.bg` 背景，否则 Tab 切换淡入淡出时模糊会采到透明像素；磨砂菜单栏和圆形新增按钮不要再加 `elevation` / `shadow`，否则在页面淡入淡出时会看到一圈浅黑色黑框；Tab 切换只用 `PageTransition` 的 fade，不要再叠加 `LayoutAnimation`。
 - 子页面（设置 / 分类管理 / 导入 / 备份与恢复）走 `SubKey[]` 栈，系统返回键 / 左滑返回上一级，栈空才退出 App；记账偏好设置不走 App 子页面栈，只用记账页里的 `SlideOver`；账户详情用单独的 `accountId` 状态，返回回资产列表。
 - 页面切换用 `ui.tsx` 的 `PageTransition`：Tab 之间淡入上移，子页面用 `slide` / `back` 做左右整页滑动；展开二级分类用 `LayoutAnimation`。记账界面里的记账偏好设置 / 分类管理用 `ui.tsx` 的 `SlideOver` 整页从右侧滑入、向右滑出。
 - 记账日期只用 `CalendarSheet`（固定白色），不要改回「今天 / 昨天 / 前天」快捷项，也不要用系统日期弹窗；所有日期都用圆形按钮。日期按钮始终直接显示 `M月D日 HH:mm`（不依赖时间精度开关）；开启时间精度时日历底部显示时间行，点时间打开电子表式双列滚轮（上下滑选时 / 分），不要再用系统圆形钟表。
